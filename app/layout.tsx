@@ -1,0 +1,56 @@
+import type { Metadata } from 'next';
+import { Manrope, IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
+import './globals.css';
+
+const manrope = Manrope({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['300', '500', '600', '700'],
+  variable: '--font-manrope',
+  display: 'swap',
+});
+
+const ibmPlex = IBM_Plex_Sans({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-ibm-plex',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600'],
+  variable: '--font-jetbrains',
+  display: 'swap',
+});
+
+export const metadata: Metadata = {
+  title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
+  description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',
+  openGraph: {
+    title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
+    description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
+    description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',
+  },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html
+      lang="mn"
+      className={`dark ${manrope.variable} ${ibmPlex.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body
+        className="bg-light-background dark:bg-dark-background text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-primary selection:text-on-primary"
+        suppressHydrationWarning
+      >
+        {children}
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,100 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-primary: #2563EB;
+  --color-on-primary: #FFFFFF;
+  --color-success: #22C55E;
+  --color-on-success: #080F20;
+  --color-warning: #F59E0B;
+  --color-on-warning: #080F20;
+  --color-danger: #EF4444;
+  --color-on-danger: #080F20;
+
+  --color-sunny-accent: #FBBF24;
+  --color-cloudy-accent: #94A3B8;
+  --color-rainy-accent: #38BDF8;
+  --color-snowy-accent: #E0F2FE;
+  --color-stormy-accent: #818CF8;
+  --color-night-accent: #6366F1;
+
+  --color-light-background: #F5F8FC;
+  --color-light-surface: #FFFFFF;
+  --color-light-surface-container-low: #F5F8FC;
+  --color-light-surface-container: #EEF3FA;
+  --color-light-surface-container-high: #E2EAF4;
+  --color-light-on-surface: #172033;
+  --color-light-on-surface-variant: #475569;
+  --color-light-outline: #64748B;
+  --color-light-outline-variant: #CBD5E1;
+
+  --color-dark-background: #080F20;
+  --color-dark-surface: #080F20;
+  --color-dark-surface-container-low: #0D162B;
+  --color-dark-surface-container: #142039;
+  --color-dark-surface-container-high: #1C2B4B;
+  --color-dark-on-surface: #F8FAFC;
+  --color-dark-on-surface-variant: #94A3B8;
+  --color-dark-outline: #64748B;
+  --color-dark-outline-variant: #233354;
+
+  --font-display: var(--font-manrope), sans-serif;
+  --font-headline: var(--font-manrope), sans-serif;
+  --font-title: var(--font-ibm-plex), sans-serif;
+  --font-body: var(--font-ibm-plex), sans-serif;
+  --font-label: var(--font-ibm-plex), sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-ibm-plex), sans-serif;
+  }
+}
+
+.hero-temp {
+  font-family: var(--font-manrope), sans-serif;
+  font-size: 72px;
+  line-height: 76px;
+  font-weight: 300;
+  letter-spacing: -3px;
+}
+
+@media (max-width: 640px) {
+  .hero-temp {
+    font-size: 56px;
+    line-height: 60px;
+    letter-spacing: -2px;
+  }
+}
+
+.temp-range-bar {
+  background: linear-gradient(90deg, #38BDF8 0%, #2563EB 65%, #FBBF24 100%);
+}
+
+.aqi-scale-bar {
+  background: linear-gradient(90deg, #22C55E 0%, #EAB308 22%, #F97316 45%, #EF4444 68%, #A855F7 85%, #7F1D1D 100%);
+}
+
+.atmosphere-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 48px -24px rgba(37, 99, 235, 0.4);
+  transition: background 400ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.atmosphere-card[data-theme="sunny"] {
+  background: linear-gradient(145deg, #0F3B82 0%, #2563EB 100%);
+}
+.atmosphere-card[data-theme="cloudy"] {
+  background: linear-gradient(145deg, #273449 0%, #475569 100%);
+}
+.atmosphere-card[data-theme="rainy"] {
+  background: linear-gradient(145deg, #0A1931 0%, #1E3A5F 100%);
+}
+.atmosphere-card[data-theme="snowy"] {
+  background: linear-gradient(145deg, #1E3A5F 0%, #3B6998 100%);
+}
+.atmosphere-card[data-theme="stormy"] {
+  background: linear-gradient(145deg, #090E1C 0%, #1E2949 100%);
+}
+.atmosphere-card[data-theme="night"] {
+  background: linear-gradient(145deg, #080F20 0%, #1E1B4B 100%);
+}

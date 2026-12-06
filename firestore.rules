@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStationItem(s) {
+      return s is map
+        && s.keys().hasAll(['uid', 'name', 'lat', 'lon', 'aqi', 'level', 'time'])
+        && s.keys().hasOnly(['uid', 'name', 'lat', 'lon', 'aqi', 'level', 'time'])
+        && s.uid is number
+        && s.name is string && s.name.size() >= 1 && s.name.size() <= 200
+        && s.lat is number
+        && s.lon is number
+        && s.aqi is number && s.aqi >= 0 && s.aqi <= 1000
+        && s.level is string && s.level.size() >= 1 && s.level.size() <= 64
+        && s.time is string && s.time.size() <= 64;
+    }
+
+    function isValidAirCache(data) {
+      return data.keys().hasAll(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && data.keys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && data.stations is list
+        && data.stations.size() <= 100
+        && (data.stations.size() == 0 || isValidStationItem(data.stations[0]))
+        && data.avgAqi is number && data.avgAqi >= 0 && data.avgAqi <= 1000
+        && data.level is string && data.level.size() >= 1 && data.level.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAirReading(data) {
+      return data.keys().hasAll(['avgAqi', 'level', 'stationCount', 'at'])
+        && data.keys().hasOnly(['avgAqi', 'level', 'stationCount', 'at'])
+        && data.avgAqi is number && data.avgAqi >= 0 && data.avgAqi <= 1000
+        && data.level is string && data.level.size() >= 1 && data.level.size() <= 64
+        && data.stationCount is int && data.stationCount >= 0 && data.stationCount <= 500
+        && data.at is timestamp;
+    }
+
+    match /cache/{cacheId} {
+      allow get: if isValidId(cacheId) && cacheId == 'latest';
+      allow list: if false;
+      allow create: if isValidId(cacheId)
+        && cacheId == 'latest'
+        && isValidAirCache(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cacheId)
+        && cacheId == 'latest'
+        && isValidAirCache(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /readings/{readingId} {
+      allow get: if isValidId(readingId);
+      allow list: if resource.data.at is timestamp && resource.data.avgAqi is number;
+      allow create: if isValidId(readingId)
+        && isValidAirReading(incoming())
+        && incoming().at == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "entities": {
+    "AirCacheLatest": {
+      "title": "AirCacheLatest",
+      "description": "Latest cached Ulaanbaatar WAQI air quality snapshot updated at most once every 10 minutes.",
+      "type": "object",
+      "properties": {
+        "stations": {
+          "type": "array",
+          "description": "Filtered list of monitoring stations with valid numeric AQI scores and computed level labels."
+        },
+        "avgAqi": {
+          "type": "number",
+          "description": "Rounded city-wide average AQI across all valid stations."
+        },
+        "level": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "description": "Mongolian AQI category label for avgAqi."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cache/latest was last refreshed."
+        }
+      },
+      "required": ["stations", "avgAqi", "level", "updatedAt"]
+    },
+    "AirReading": {
+      "title": "AirReading",
+      "description": "Historical city-wide average AQI reading used for 24-hour trend charts.",
+      "type": "object",
+      "properties": {
+        "avgAqi": {
+          "type": "number",
+          "description": "Rounded city-wide average AQI at the time of measurement."
+        },
+        "level": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "description": "Mongolian AQI category label."
+        },
+        "stationCount": {
+          "type": "integer",
+          "description": "Number of valid WAQI stations included in the average."
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the reading."
+        }
+      },
+      "required": ["avgAqi", "level", "stationCount", "at"]
+    }
+  },
+  "firestore": {
+    "/cache/{cacheId}": {
+      "schema": { "$ref": "#/entities/AirCacheLatest" },
+      "description": "Stores the latest cached air quality snapshot at cache/latest."
+    },
+    "/readings/{readingId}": {
+      "schema": { "$ref": "#/entities/AirReading" },
+      "description": "Append-only historical air quality readings with auto-generated IDs."
+    }
+  }
+}
