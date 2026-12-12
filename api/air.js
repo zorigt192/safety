@@ -1,5 +1,4 @@
 const {
-  Timestamp,
   addDoc,
   collection,
   doc,
@@ -10,12 +9,11 @@ const {
   query,
   serverTimestamp,
   setDoc,
-  where,
-} = require('firebase/firestore');
+} = require('firebase/firestore/lite');
 const { db } = require('./_firebase.js');
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
+const READING_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours (6 times per 24 hours)
 const UB_BOUNDS = '47.80,106.70,48.00,107.10';
 
 function getAqiLevel(aqi) {
@@ -43,27 +41,17 @@ function parseTimestampMs(value) {
   return 0;
 }
 
-async function fetchLast24hReadings() {
-  const cutoffTs = Timestamp.fromDate(new Date(Date.now() - HISTORY_WINDOW_MS));
-  const q = query(
+async function shouldRecordReading() {
+  const latestQuery = query(
     collection(db, 'readings'),
-    where('at', '>=', cutoffTs),
-    orderBy('at', 'asc'),
-    limit(144)
+    orderBy('at', 'desc'),
+    limit(1)
   );
-  const snap = await getDocs(q);
-
-  return snap.docs.map((docSnap) => {
-    const d = docSnap.data();
-    const atMs = parseTimestampMs(d.at);
-    const avgAqi = Number(d.avgAqi || 0);
-    return {
-      at: atMs > 0 ? new Date(atMs).toISOString() : new Date().toISOString(),
-      avgAqi,
-      level: String(d.level || getAqiLevel(avgAqi)),
-      stationCount: Number(d.stationCount || 0),
-    };
-  });
+  const snap = await getDocs(latestQuery);
+  if (snap.empty) return true;
+  const latestData = snap.docs[0].data() || {};
+  const latestMs = parseTimestampMs(latestData.at);
+  return latestMs === 0 || Date.now() - latestMs >= READING_INTERVAL_MS;
 }
 
 module.exports = async function handler(req, res) {
@@ -81,7 +69,6 @@ module.exports = async function handler(req, res) {
       const updatedMs = parseTimestampMs(cached.updatedAt);
 
       if (updatedMs > 0 && Date.now() - updatedMs < CACHE_TTL_MS) {
-        const history24h = await fetchLast24hReadings();
         const stations = Array.isArray(cached.stations) ? cached.stations : [];
         const sortedAsc = [...stations].sort((a, b) => a.aqi - b.aqi);
         const cleanest3 = sortedAsc.slice(0, 3);
@@ -99,7 +86,6 @@ module.exports = async function handler(req, res) {
           dirtiest3,
           stationCount: stations.length,
           updatedAt: new Date(updatedMs).toISOString(),
-          history24h,
         });
       }
     }
@@ -116,7 +102,6 @@ module.exports = async function handler(req, res) {
         dirtiest3: [],
         stationCount: 0,
         updatedAt: '',
-        history24h: [],
         error: 'WAQI_TOKEN тохируулаагүй байна.',
       });
     }
@@ -148,17 +133,28 @@ module.exports = async function handler(req, res) {
         continue;
       }
       const numericAqi = Number(item.aqi);
-      if (!Number.isFinite(numericAqi) || numericAqi < 0) {
+      const lat = Number(item.lat);
+      const lon = Number(item.lon);
+      const uid = Number(item.uid || 0);
+      if (
+        !Number.isFinite(numericAqi) ||
+        numericAqi < 0 ||
+        numericAqi > 1000 ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        !Number.isFinite(uid)
+      ) {
         continue;
       }
       const aqi = Math.round(numericAqi);
+      const cleanName = String((item.station && item.station.name) || 'Unknown Station')
+        .trim()
+        .slice(0, 200);
       stations.push({
-        uid: Number(item.uid || 0),
-        name: String((item.station && item.station.name) || 'Unknown Station')
-          .trim()
-          .slice(0, 200),
-        lat: Number(item.lat),
-        lon: Number(item.lon),
+        uid,
+        name: cleanName || 'Unknown Station',
+        lat,
+        lon,
         aqi,
         level: getAqiLevel(aqi),
         time: String((item.station && item.station.time) || '').slice(0, 64),
@@ -185,14 +181,15 @@ module.exports = async function handler(req, res) {
       updatedAt: serverTimestamp(),
     });
 
-    await addDoc(collection(db, 'readings'), {
-      avgAqi,
-      level,
-      stationCount: boundedStations.length,
-      at: serverTimestamp(),
-    });
+    if (await shouldRecordReading()) {
+      await addDoc(collection(db, 'readings'), {
+        avgAqi,
+        level,
+        stationCount: boundedStations.length,
+        at: serverTimestamp(),
+      });
+    }
 
-    const history24h = await fetchLast24hReadings();
     const nowIso = new Date().toISOString();
 
     return res.status(200).json({
@@ -206,7 +203,6 @@ module.exports = async function handler(req, res) {
       dirtiest3,
       stationCount: boundedStations.length,
       updatedAt: nowIso,
-      history24h,
     });
   } catch (err) {
     console.error('Air API error:', err instanceof Error ? err.message : 'Unknown error');

@@ -67,8 +67,8 @@ service cloud.firestore {
     }
 
     match /readings/{readingId} {
-      allow get: if isValidId(readingId);
-      allow list: if resource.data.at is timestamp && resource.data.avgAqi is number;
+      allow get: if false;
+      allow list: if request.query.limit != null && request.query.limit <= 1;
       allow create: if isValidId(readingId)
         && isValidAirReading(incoming())
         && incoming().at == request.time;

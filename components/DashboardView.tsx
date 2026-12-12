@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Droplets, RefreshCw, Sun, Sunrise, Wind } from 'lucide-react';
+import { Droplets, Sun, Sunrise, Wind } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
 import { WeatherIllustration } from '@/components/WeatherIllustration';
 import {
@@ -11,12 +11,6 @@ import {
   getAqiMeta,
   HourlyPoint,
 } from '@/lib/weather-data';
-
-function formatShortTime(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return iso.slice(11, 16);
-  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-}
 
 export function DashboardView() {
   const {
@@ -28,12 +22,10 @@ export function DashboardView() {
     windUnit,
     setActiveNav,
     airFeed,
-    refreshTimestamp,
   } = useWeather();
 
   const [chartMode, setChartMode] = useState<'temp' | 'aqi'>('temp');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [hoveredHistoryIdx, setHoveredHistoryIdx] = useState<number | null>(null);
 
   const aqiMeta = getAqiMeta(effectiveSnapshot.aqi);
 
@@ -116,18 +108,6 @@ export function DashboardView() {
     const aqis = activeCity.hourly.map((h) => h.aqi);
     return `${formatTemp(Math.min(...temps), tempUnit)} – ${formatTemp(Math.max(...temps), tempUnit)} · AQI ${Math.min(...aqis)}–${Math.max(...aqis)}`;
   }, [activeCity, tempUnit]);
-
-  // 24h average AQI readings mini-chart geometry
-  const historySeries = airFeed.history24h;
-  const historyMaxAqi = useMemo(() => {
-    if (historySeries.length === 0) return 200;
-    return Math.max(150, ...historySeries.map((r) => r.avgAqi));
-  }, [historySeries]);
-
-  const inspectedHistory =
-    hoveredHistoryIdx !== null && historySeries[hoveredHistoryIdx]
-      ? historySeries[hoveredHistoryIdx]
-      : historySeries[historySeries.length - 1] ?? null;
 
   return (
     <div className="p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -487,7 +467,7 @@ export function DashboardView() {
         </section>
       </div>
 
-      {/* Right Column: Ulaanbaatar AQI Map Preview + 24h Readings Mini-Chart + Weekly Forecast (4 cols) */}
+      {/* Right Column: Ulaanbaatar AQI Map Preview + Weekly Forecast (4 cols) */}
       <div className="lg:col-span-4 flex flex-col gap-6">
         {/* Ulaanbaatar AQI Map Preview */}
         <section className="rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3">
@@ -560,85 +540,6 @@ export function DashboardView() {
               );
             })}
           </div>
-        </section>
-
-        {/* 24-Hour Average AQI History Mini-Chart (from Firestore readings) */}
-        <section className="rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-title text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                24 цагийн дундаж AQI түүх
-              </h2>
-              <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                {inspectedHistory
-                  ? `${formatShortTime(inspectedHistory.at)} · Дундаж ${inspectedHistory.avgAqi} (${inspectedHistory.level})`
-                  : 'Firestore readings бичлэг'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={refreshTimestamp}
-              aria-label="Түүх шинэчлэх"
-              className="p-1.5 rounded-lg text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-primary dark:hover:text-rainy-accent hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high transition-colors"
-            >
-              <RefreshCw className={`w-4 h-4 ${airFeed.loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
-          {airFeed.loading ? (
-            <div className="h-24 flex items-end gap-1.5 pt-2" aria-label="Ачаалж байна">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="flex-1 rounded-t bg-light-surface-container-high dark:bg-dark-surface-container-high animate-pulse"
-                  style={{ height: `${30 + ((i * 17) % 55)}%` }}
-                />
-              ))}
-            </div>
-          ) : historySeries.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <div
-                className="h-24 flex items-end gap-1 pt-2"
-                onMouseLeave={() => setHoveredHistoryIdx(null)}
-              >
-                {historySeries.map((pt, idx) => {
-                  const pct = Math.max(12, Math.round((pt.avgAqi / historyMaxAqi) * 100));
-                  const barMeta = getAqiMeta(pt.avgAqi);
-                  const isFocused = hoveredHistoryIdx === idx;
-                  return (
-                    <button
-                      key={pt.at}
-                      type="button"
-                      onMouseEnter={() => setHoveredHistoryIdx(idx)}
-                      onClick={() => setHoveredHistoryIdx(idx)}
-                      title={`${formatShortTime(pt.at)} · AQI ${pt.avgAqi}`}
-                      className="flex-1 h-full flex items-end group focus:outline-none"
-                    >
-                      <span
-                        style={{ height: `${pct}%` }}
-                        className={`w-full rounded-t transition-opacity ${barMeta.badgeBgClass} ${
-                          isFocused ? 'opacity-100 ring-1 ring-white' : 'opacity-80 group-hover:opacity-100'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                <span>{formatShortTime(historySeries[0].at)}</span>
-                <span>{historySeries.length} хэмжилт</span>
-                <span>{formatShortTime(historySeries[historySeries.length - 1].at)}</span>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-[12px] bg-light-surface-container dark:bg-dark-surface-container-low p-3.5 text-[12px] leading-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              {!airFeed.configured
-                ? 'Сүүлийн 24 цагийн түүхийг харуулахын тулд сервер дээр WAQI_TOKEN нууц түлхүүрийг тохируулна уу.'
-                : airFeed.error
-                  ? airFeed.error
-                  : 'Одоогоор 24 цагийн түүхийн бичлэг алга. Шинэчилж эхний хэмжилтийг хадгална уу.'}
-            </div>
-          )}
         </section>
 
         {/* Weekly Forecast Section */}

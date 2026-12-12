@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "sh -c 'if [ -f .next/BUILD_ID ]; then rm -rf .next/BUILD_ID .next/static .next/server .next/standalone .next/*.json; fi; exec next dev'",
+    "dev": "next dev",
     "build": "NEXT_TELEMETRY_DISABLED=1 NODE_ENV=production next build",
     "start": "next start",
     "lint": "eslint .",

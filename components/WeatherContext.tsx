@@ -24,13 +24,6 @@ export interface WaqiStation {
   time: string;
 }
 
-export interface ReadingHistoryPoint {
-  at: string;
-  avgAqi: number;
-  level: string;
-  stationCount: number;
-}
-
 export interface AirFeedState {
   loading: boolean;
   configured: boolean;
@@ -40,7 +33,6 @@ export interface AirFeedState {
   level: string | null;
   cleanest3: WaqiStation[];
   dirtiest3: WaqiStation[];
-  history24h: ReadingHistoryPoint[];
   updatedAt: string | null;
   error: string | null;
 }
@@ -135,7 +127,6 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     level: null,
     cleanest3: [],
     dirtiest3: [],
-    history24h: [],
     updatedAt: null,
     error: null,
   });
@@ -167,7 +158,6 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
           level: null,
           cleanest3: [],
           dirtiest3: [],
-          history24h: [],
           updatedAt: null,
           error: data?.error || 'Агаарын чанарын өгөгдөл татаж чадсангүй.',
         });
@@ -193,7 +183,6 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
         level: typeof data.level === 'string' ? data.level : null,
         cleanest3: Array.isArray(data.cleanest3) ? data.cleanest3 : [],
         dirtiest3: Array.isArray(data.dirtiest3) ? data.dirtiest3 : [],
-        history24h: Array.isArray(data.history24h) ? data.history24h : [],
         updatedAt: updatedIso || null,
         error: null,
       });
@@ -225,7 +214,6 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
             level: null,
             cleanest3: [],
             dirtiest3: [],
-            history24h: [],
             updatedAt: null,
             error: data?.error || 'Агаарын чанарын өгөгдөл татаж чадсангүй.',
           });
@@ -251,7 +239,6 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
           level: typeof data.level === 'string' ? data.level : null,
           cleanest3: Array.isArray(data.cleanest3) ? data.cleanest3 : [],
           dirtiest3: Array.isArray(data.dirtiest3) ? data.dirtiest3 : [],
-          history24h: Array.isArray(data.history24h) ? data.history24h : [],
           updatedAt: updatedIso || null,
           error: null,
         });

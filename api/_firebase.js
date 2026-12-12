@@ -1,5 +1,5 @@
 const { getApp, getApps, initializeApp } = require('firebase/app');
-const { getFirestore } = require('firebase/firestore');
+const { getFirestore } = require('firebase/firestore/lite');
 
 const firebaseConfig = {
   projectId: 'copper-source-z4cnq',

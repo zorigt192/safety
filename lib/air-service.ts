@@ -1,5 +1,4 @@
 import {
-  Timestamp,
   addDoc,
   collection,
   doc,
@@ -10,9 +9,8 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  where,
-} from 'firebase/firestore';
-import { db } from '@/firebase';
+} from 'firebase/firestore/lite';
+import { OperationType, handleFirestoreError, serverDb as db } from '@/firebase';
 
 export interface WaqiStation {
   uid: number;
@@ -22,13 +20,6 @@ export interface WaqiStation {
   aqi: number;
   level: string;
   time: string;
-}
-
-export interface ReadingHistoryPoint {
-  at: string;
-  avgAqi: number;
-  level: string;
-  stationCount: number;
 }
 
 export interface AirApiResponse {
@@ -42,12 +33,11 @@ export interface AirApiResponse {
   dirtiest3: WaqiStation[];
   stationCount: number;
   updatedAt: string;
-  history24h: ReadingHistoryPoint[];
   error?: string;
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
+const READING_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours (6 times per 24 hours)
 const UB_BOUNDS = '47.80,106.70,48.00,107.10';
 
 export function getAqiLevelName(aqi: number): string {
@@ -77,27 +67,22 @@ function parseTimestampMs(value: unknown): number {
   return 0;
 }
 
-async function fetchLast24hReadings(): Promise<ReadingHistoryPoint[]> {
-  const cutoffTs = Timestamp.fromDate(new Date(Date.now() - HISTORY_WINDOW_MS));
-  const q = query(
+async function shouldRecordReading(): Promise<boolean> {
+  const latestQuery = query(
     collection(db, 'readings'),
-    where('at', '>=', cutoffTs),
-    orderBy('at', 'asc'),
-    limit(144)
+    orderBy('at', 'desc'),
+    limit(1)
   );
-  const snap = await getDocs(q);
-
-  return snap.docs.map((docSnap) => {
-    const d = docSnap.data();
-    const atMs = parseTimestampMs(d.at);
-    const avgAqi = Number(d.avgAqi || 0);
-    return {
-      at: atMs > 0 ? new Date(atMs).toISOString() : new Date().toISOString(),
-      avgAqi,
-      level: String(d.level || getAqiLevelName(avgAqi)),
-      stationCount: Number(d.stationCount || 0),
-    };
-  });
+  let snap;
+  try {
+    snap = await getDocs(latestQuery);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'readings');
+  }
+  if (snap.empty) return true;
+  const latestData = snap.docs[0].data() ?? {};
+  const latestMs = parseTimestampMs(latestData.at);
+  return latestMs === 0 || Date.now() - latestMs >= READING_INTERVAL_MS;
 }
 
 export async function getAirQualityPayload(): Promise<{
@@ -105,14 +90,18 @@ export async function getAirQualityPayload(): Promise<{
   body: AirApiResponse;
 }> {
   const cacheRef = doc(db, 'cache', 'latest');
-  const cacheSnap = await getDoc(cacheRef);
+  let cacheSnap;
+  try {
+    cacheSnap = await getDoc(cacheRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'cache/latest');
+  }
 
   if (cacheSnap.exists()) {
     const cached = cacheSnap.data() ?? {};
     const updatedMs = parseTimestampMs(cached.updatedAt);
 
     if (updatedMs > 0 && Date.now() - updatedMs < CACHE_TTL_MS) {
-      const history24h = await fetchLast24hReadings();
       const stations: WaqiStation[] = Array.isArray(cached.stations)
         ? (cached.stations as WaqiStation[])
         : [];
@@ -134,7 +123,6 @@ export async function getAirQualityPayload(): Promise<{
           dirtiest3,
           stationCount: stations.length,
           updatedAt: new Date(updatedMs).toISOString(),
-          history24h,
         },
       };
     }
@@ -154,7 +142,6 @@ export async function getAirQualityPayload(): Promise<{
         dirtiest3: [],
         stationCount: 0,
         updatedAt: '',
-        history24h: [],
         error: 'WAQI_TOKEN тохируулаагүй байна.',
       },
     };
@@ -177,7 +164,6 @@ export async function getAirQualityPayload(): Promise<{
         dirtiest3: [],
         stationCount: 0,
         updatedAt: '',
-        history24h: [],
         error: `WAQI request failed with status ${waqiRes.status}`,
       },
     };
@@ -207,7 +193,6 @@ export async function getAirQualityPayload(): Promise<{
         dirtiest3: [],
         stationCount: 0,
         updatedAt: '',
-        history24h: [],
         error: 'Unexpected WAQI response format',
       },
     };
@@ -219,15 +204,26 @@ export async function getAirQualityPayload(): Promise<{
       continue;
     }
     const numericAqi = Number(item.aqi);
-    if (!Number.isFinite(numericAqi) || numericAqi < 0) {
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    const uid = Number(item.uid || 0);
+    if (
+      !Number.isFinite(numericAqi) ||
+      numericAqi < 0 ||
+      numericAqi > 1000 ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      !Number.isFinite(uid)
+    ) {
       continue;
     }
     const aqi = Math.round(numericAqi);
+    const cleanName = String(item.station?.name || 'Unknown Station').trim().slice(0, 200);
     stations.push({
-      uid: Number(item.uid || 0),
-      name: String(item.station?.name || 'Unknown Station').trim().slice(0, 200),
-      lat: Number(item.lat),
-      lon: Number(item.lon),
+      uid,
+      name: cleanName || 'Unknown Station',
+      lat,
+      lon,
       aqi,
       level: getAqiLevelName(aqi),
       time: String(item.station?.time || '').slice(0, 64),
@@ -247,21 +243,30 @@ export async function getAirQualityPayload(): Promise<{
   const cleanest3 = sortedAsc.slice(0, 3);
   const dirtiest3 = [...sortedAsc].reverse().slice(0, 3);
 
-  await setDoc(cacheRef, {
-    stations: boundedStations,
-    avgAqi,
-    level,
-    updatedAt: serverTimestamp(),
-  });
+  try {
+    await setDoc(cacheRef, {
+      stations: boundedStations,
+      avgAqi,
+      level,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'cache/latest');
+  }
 
-  await addDoc(collection(db, 'readings'), {
-    avgAqi,
-    level,
-    stationCount: boundedStations.length,
-    at: serverTimestamp(),
-  });
+  if (await shouldRecordReading()) {
+    try {
+      await addDoc(collection(db, 'readings'), {
+        avgAqi,
+        level,
+        stationCount: boundedStations.length,
+        at: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'readings');
+    }
+  }
 
-  const history24h = await fetchLast24hReadings();
   const nowIso = new Date().toISOString();
 
   return {
@@ -277,7 +282,6 @@ export async function getAirQualityPayload(): Promise<{
       dirtiest3,
       stationCount: boundedStations.length,
       updatedAt: nowIso,
-      history24h,
     },
   };
 }
