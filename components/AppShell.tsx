@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { WeatherProvider, useWeather } from '@/components/WeatherContext';
 import { Sidebar } from '@/components/Sidebar';
@@ -12,11 +13,22 @@ import { RadarView } from '@/components/RadarView';
 import { CitiesView } from '@/components/CitiesView';
 import { ProductsView } from '@/components/ProductsView';
 import { SettingsView } from '@/components/SettingsView';
-import { WeatherAssistant } from '@/components/WeatherAssistant';
 
 function ShellContent() {
   const { activeNav } = useWeather();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const router = useRouter();
+
+  useEffect(() => {
+    const syncHash = () => {
+      if (window.location.hash === '#/admin') {
+        router.replace('/admin');
+      }
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, [router]);
 
   const renderActiveView = () => {
     switch (activeNav) {
@@ -43,7 +55,7 @@ function ShellContent() {
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar onOpenMobileMenu={() => setMobileOpen(true)} />
-        <main className="flex-1 pb-20 sm:pb-16">
+        <main className="flex-1">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeNav}
@@ -57,7 +69,6 @@ function ShellContent() {
           </AnimatePresence>
         </main>
       </div>
-      <WeatherAssistant />
     </div>
   );
 }

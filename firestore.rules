@@ -18,6 +18,21 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'madmewmew92@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string && url.size() >= 1 && url.size() <= 500 && url.matches('^https?://.+');
+    }
+
     function isValidStationItem(s) {
       return s is map
         && s.keys().hasAll(['uid', 'name', 'lat', 'lon', 'aqi', 'level', 'time'])
@@ -51,6 +66,34 @@ service cloud.firestore {
         && data.at is timestamp;
     }
 
+    function isValidAiCache(data) {
+      return data.keys().hasAll(['aqi', 'level', 'explanation', 'model', 'updatedAt'])
+        && data.keys().hasOnly(['aqi', 'level', 'explanation', 'model', 'updatedAt'])
+        && data.aqi is number && data.aqi >= 0 && data.aqi <= 1000
+        && data.level is string && data.level.size() >= 1 && data.level.size() <= 64
+        && data.explanation is string && data.explanation.size() >= 1 && data.explanation.size() <= 2000
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAd(data) {
+      return data.keys().hasAll(['partner', 'title', 'imageUrl', 'link', 'levels', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['partner', 'title', 'imageUrl', 'link', 'levels', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
+        && data.partner is string && data.partner.size() >= 1 && data.partner.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isValidHttpUrl(data.imageUrl)
+        && isValidHttpUrl(data.link)
+        && data.levels is list
+        && data.levels.size() >= 1 && data.levels.size() <= 6
+        && data.levels[0] is string
+        && data.levels.hasOnly(['Сайн', 'Дунд зэрэг', 'Мэдрэг бүлэгт муу', 'Муу', 'Маш муу', 'Аюултай'])
+        && data.active is bool
+        && data.views is int && data.views >= 0
+        && data.clicks is int && data.clicks >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /cache/{cacheId} {
       allow get: if isValidId(cacheId) && cacheId == 'latest';
       allow list: if false;
@@ -67,12 +110,59 @@ service cloud.firestore {
     }
 
     match /readings/{readingId} {
-      allow get: if false;
-      allow list: if request.query.limit != null && request.query.limit <= 1;
+      allow get: if isAdmin();
+      allow list: if isAdmin() || (request.query.limit != null && request.query.limit <= 1);
       allow create: if isValidId(readingId)
         && isValidAirReading(incoming())
         && incoming().at == request.time;
       allow update, delete: if false;
+    }
+
+    match /ai_cache/{docId} {
+      allow get: if isValidId(docId) && docId == 'latest' && isAdmin();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(docId)
+        && docId == 'latest'
+        && isValidAiCache(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(docId)
+        && docId == 'latest'
+        && isValidAiCache(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['aqi', 'level', 'explanation', 'model', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /ads/{adId} {
+      allow get: if isValidId(adId) && (isAdmin() || existing().active == true);
+      allow list: if isAdmin() || existing().active == true;
+      allow create: if isSignedIn()
+        && isValidId(adId)
+        && isValidAd(incoming())
+        && isAdmin()
+        && incoming().views == 0
+        && incoming().clicks == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(adId)
+        && isValidAd(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['partner', 'title', 'imageUrl', 'link', 'levels', 'active', 'updatedAt'])
+        && incoming().views == existing().views
+        && incoming().clicks == existing().clicks
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
     }
   }
 }

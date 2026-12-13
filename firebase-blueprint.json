@@ -29,7 +29,7 @@
     },
     "AirReading": {
       "title": "AirReading",
-      "description": "Historical city-wide average AQI reading used for 24-hour trend charts.",
+      "description": "Historical city-wide average AQI reading used for 24-hour trend tracking.",
       "type": "object",
       "properties": {
         "avgAqi": {
@@ -53,6 +53,131 @@
         }
       },
       "required": ["avgAqi", "level", "stationCount", "at"]
+    },
+    "AiExplanationCache": {
+      "title": "AiExplanationCache",
+      "description": "Latest AI-generated Mongolian air quality explanation stored at ai_cache/latest.",
+      "type": "object",
+      "properties": {
+        "aqi": {
+          "type": "number",
+          "description": "AQI value analyzed by the AI explanation."
+        },
+        "level": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "description": "Mongolian AQI category label at generation time."
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 1,
+          "description": "Grounded AI explanation text."
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "description": "Model identifier used to generate the explanation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when explanation was stored."
+        }
+      },
+      "required": ["aqi", "level", "explanation", "model", "updatedAt"]
+    },
+    "AdCampaign": {
+      "title": "AdCampaign",
+      "description": "Partner advertisement targeted by AQI levels; soft-deactivated via active=false rather than deleted.",
+      "type": "object",
+      "properties": {
+        "partner": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "description": "Partner or sponsor name."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1,
+          "description": "Advertisement headline."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "^https?://.+",
+          "description": "Image asset URL for the ad creative."
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "^https?://.+",
+          "description": "Destination click URL."
+        },
+        "levels": {
+          "type": "array",
+          "description": "Target AQI levels when this ad is eligible to display."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the ad is currently active (false instead of deletion)."
+        },
+        "views": {
+          "type": "integer",
+          "description": "Immutable impression count (not manually editable by admin)."
+        },
+        "clicks": {
+          "type": "integer",
+          "description": "Immutable click count (not manually editable by admin)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ad was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ad was last updated."
+        }
+      },
+      "required": [
+        "partner",
+        "title",
+        "imageUrl",
+        "link",
+        "levels",
+        "active",
+        "views",
+        "clicks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicit admin allowlist record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 3,
+          "description": "Admin email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Role marker."
+        }
+      },
+      "required": ["email", "role"]
     }
   },
   "firestore": {
@@ -63,6 +188,18 @@
     "/readings/{readingId}": {
       "schema": { "$ref": "#/entities/AirReading" },
       "description": "Append-only historical air quality readings with auto-generated IDs."
+    },
+    "/ai_cache/{docId}": {
+      "schema": { "$ref": "#/entities/AiExplanationCache" },
+      "description": "Stores the latest AI explanation at ai_cache/latest."
+    },
+    "/ads/{adId}": {
+      "schema": { "$ref": "#/entities/AdCampaign" },
+      "description": "Partner advertisements managed by authenticated admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Server/Console-managed admin UID registry."
     }
   }
 }
