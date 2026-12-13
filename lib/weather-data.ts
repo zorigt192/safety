@@ -841,3 +841,13 @@ export function getAqiMeta(aqi: number): {
     markerPercent,
   };
 }
+
+export function getAqiAdLevel(aqi: number): string {
+  if (aqi <= 50) return 'Сайн';
+  if (aqi <= 100) return 'Дунд зэрэг';
+  if (aqi <= 150) return 'Мэдрэг бүлэгт муу';
+  if (aqi <= 200) return 'Муу';
+  if (aqi <= 300) return 'Маш муу';
+  return 'Аюултай';
+}
+

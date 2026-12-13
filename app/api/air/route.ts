@@ -24,6 +24,7 @@ export async function GET() {
         cleanest3: [],
         dirtiest3: [],
         stationCount: 0,
+        weather: null,
         updatedAt: '',
         error: 'Агаарын чанарын өгөгдөл татахад алдаа гарлаа.',
       },

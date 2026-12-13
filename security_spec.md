@@ -1,7 +1,7 @@
 # Firestore Security Specification
 
 ## 1. Data Invariants
-1. `cache/latest` is the only writable document in `/cache/{cacheId}` and must contain strictly `{ stations, avgAqi, level, updatedAt }` where `updatedAt == request.time`.
+1. `cache/latest` is the only writable document in `/cache/{cacheId}` and must contain strictly `{ stations, avgAqi, level, updatedAt }` plus an optional validated `{ weather }` map (`tempC`, `feelsLikeC`, `highC`, `lowC`, `humid`, `windKmh`, `windDir`, `cond`, `uv`, `sunrise`, `sunset`, `theme`) where `updatedAt == request.time`.
 2. `/readings/{readingId}` is append-only; each document must contain strictly `{ avgAqi, level, stationCount, at }` where `at == request.time`. Unauthenticated `list` queries are capped to `limit <= 1`; authenticated admins may run count/list queries.
 3. `/ai_cache/latest` stores the latest grounded AI air quality explanation `{ aqi, level, explanation, model, updatedAt }` readable and writable only by verified admins with `updatedAt == request.time`.
 4. `/ads/{adId}` stores partner advertisements `{ partner, title, imageUrl, link, levels, active, views, clicks, createdAt, updatedAt }`.

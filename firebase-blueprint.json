@@ -23,6 +23,10 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when cache/latest was last refreshed."
+        },
+        "weather": {
+          "type": "object",
+          "description": "Latest cached Ulaanbaatar Open-Meteo weather snapshot synced every 10 minutes."
         }
       },
       "required": ["stations", "avgAqi", "level", "updatedAt"]
@@ -106,19 +110,24 @@
           "minLength": 1,
           "description": "Advertisement headline."
         },
+        "image": {
+          "type": "string",
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "^https?://.+",
+          "description": "Poster image asset URL for the ad creative."
+        },
         "imageUrl": {
           "type": "string",
           "maxLength": 500,
           "minLength": 1,
           "pattern": "^https?://.+",
-          "description": "Image asset URL for the ad creative."
+          "description": "Legacy alias for poster image URL."
         },
         "link": {
           "type": "string",
           "maxLength": 500,
-          "minLength": 1,
-          "pattern": "^https?://.+",
-          "description": "Destination click URL."
+          "description": "Optional destination click URL (falls back to image URL)."
         },
         "levels": {
           "type": "array",
@@ -130,11 +139,11 @@
         },
         "views": {
           "type": "integer",
-          "description": "Immutable impression count (not manually editable by admin)."
+          "description": "Impression count incremented atomically by /api/track."
         },
         "clicks": {
           "type": "integer",
-          "description": "Immutable click count (not manually editable by admin)."
+          "description": "Click count incremented atomically by /api/click."
         },
         "createdAt": {
           "type": "string",
@@ -150,14 +159,10 @@
       "required": [
         "partner",
         "title",
-        "imageUrl",
-        "link",
         "levels",
         "active",
         "views",
-        "clicks",
-        "createdAt",
-        "updatedAt"
+        "clicks"
       ]
     },
     "AdminUser": {
@@ -195,7 +200,7 @@
     },
     "/ads/{adId}": {
       "schema": { "$ref": "#/entities/AdCampaign" },
-      "description": "Partner advertisements managed by authenticated admins."
+      "description": "Partner advertisements managed by admins and tracked via /api/track and /api/click."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

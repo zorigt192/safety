@@ -33,6 +33,10 @@ service cloud.firestore {
       return url is string && url.size() >= 1 && url.size() <= 500 && url.matches('^https?://.+');
     }
 
+    function isValidOptionalHttpUrl(url) {
+      return url is string && (url.size() == 0 || isValidHttpUrl(url));
+    }
+
     function isValidStationItem(s) {
       return s is map
         && s.keys().hasAll(['uid', 'name', 'lat', 'lon', 'aqi', 'level', 'time'])
@@ -46,9 +50,28 @@ service cloud.firestore {
         && s.time is string && s.time.size() <= 64;
     }
 
+    function isValidWeatherSnapshot(w) {
+      return w is map
+        && w.keys().hasAll(['tempC', 'feelsLikeC', 'highC', 'lowC', 'humid', 'windKmh', 'windDir', 'cond', 'uv', 'sunrise', 'sunset', 'theme'])
+        && w.keys().hasOnly(['tempC', 'feelsLikeC', 'highC', 'lowC', 'humid', 'windKmh', 'windDir', 'cond', 'uv', 'sunrise', 'sunset', 'theme'])
+        && w.tempC is number && w.tempC >= -80 && w.tempC <= 70
+        && w.feelsLikeC is number && w.feelsLikeC >= -90 && w.feelsLikeC <= 70
+        && w.highC is number && w.highC >= -80 && w.highC <= 70
+        && w.lowC is number && w.lowC >= -80 && w.lowC <= 70
+        && w.humid is number && w.humid >= 0 && w.humid <= 100
+        && w.windKmh is number && w.windKmh >= 0 && w.windKmh <= 300
+        && w.windDir is string && w.windDir.size() >= 1 && w.windDir.size() <= 40
+        && w.cond is string && w.cond.size() >= 1 && w.cond.size() <= 80
+        && w.uv is string && w.uv.size() >= 1 && w.uv.size() <= 40
+        && w.sunrise is string && w.sunrise.size() >= 1 && w.sunrise.size() <= 16
+        && w.sunset is string && w.sunset.size() >= 1 && w.sunset.size() <= 16
+        && w.theme is string && w.theme in ['sunny', 'cloudy', 'rainy', 'snowy', 'stormy', 'night'];
+    }
+
     function isValidAirCache(data) {
       return data.keys().hasAll(['stations', 'avgAqi', 'level', 'updatedAt'])
-        && data.keys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && data.keys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt', 'weather'])
+        && (!('weather' in data) || isValidWeatherSnapshot(data.weather))
         && data.stations is list
         && data.stations.size() <= 100
         && (data.stations.size() == 0 || isValidStationItem(data.stations[0]))
@@ -77,21 +100,35 @@ service cloud.firestore {
     }
 
     function isValidAd(data) {
-      return data.keys().hasAll(['partner', 'title', 'imageUrl', 'link', 'levels', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['partner', 'title', 'imageUrl', 'link', 'levels', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['partner', 'title', 'levels', 'active', 'views', 'clicks'])
+        && data.keys().hasOnly(['partner', 'title', 'image', 'imageUrl', 'link', 'levels', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
+        && (('image' in data && isValidHttpUrl(data.image)) || ('imageUrl' in data && isValidHttpUrl(data.imageUrl)))
+        && (!('link' in data) || isValidOptionalHttpUrl(data.link))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
         && data.partner is string && data.partner.size() >= 1 && data.partner.size() <= 120
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
-        && isValidHttpUrl(data.imageUrl)
-        && isValidHttpUrl(data.link)
         && data.levels is list
         && data.levels.size() >= 1 && data.levels.size() <= 6
         && data.levels[0] is string
         && data.levels.hasOnly(['Сайн', 'Дунд зэрэг', 'Мэдрэг бүлэгт муу', 'Муу', 'Маш муу', 'Аюултай'])
         && data.active is bool
         && data.views is int && data.views >= 0
-        && data.clicks is int && data.clicks >= 0
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.clicks is int && data.clicks >= 0;
+    }
+
+    function isAdViewIncrement() {
+      return existing().active == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['views'])
+        && incoming().views is int
+        && incoming().views == existing().views + 1;
+    }
+
+    function isAdClickIncrement() {
+      return existing().active == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['clicks'])
+        && incoming().clicks is int
+        && incoming().clicks == existing().clicks + 1;
     }
 
     match /cache/{cacheId} {
@@ -104,7 +141,7 @@ service cloud.firestore {
       allow update: if isValidId(cacheId)
         && cacheId == 'latest'
         && isValidAirCache(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt', 'weather'])
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }
@@ -138,7 +175,7 @@ service cloud.firestore {
     }
 
     match /ads/{adId} {
-      allow get: if isValidId(adId) && (isAdmin() || existing().active == true);
+      allow get: if isValidId(adId) && (isAdmin() || resource == null || existing().active == true);
       allow list: if isAdmin() || existing().active == true;
       allow create: if isSignedIn()
         && isValidId(adId)
@@ -148,15 +185,19 @@ service cloud.firestore {
         && incoming().clicks == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && isValidId(adId)
-        && isValidAd(incoming())
-        && isAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly(['partner', 'title', 'imageUrl', 'link', 'levels', 'active', 'updatedAt'])
-        && incoming().views == existing().views
-        && incoming().clicks == existing().clicks
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+      allow update: if isValidId(adId) && isValidAd(incoming()) && (
+        isAdViewIncrement() ||
+        isAdClickIncrement() ||
+        (
+          isSignedIn()
+          && isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['partner', 'title', 'image', 'imageUrl', 'link', 'levels', 'active', 'updatedAt'])
+          && incoming().views == existing().views
+          && incoming().clicks == existing().clicks
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && incoming().updatedAt == request.time
+        )
+      );
       allow delete: if false;
     }
 

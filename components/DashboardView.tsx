@@ -4,10 +4,12 @@ import React, { useMemo, useState } from 'react';
 import { Droplets, Sun, Sunrise, Wind } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
 import { WeatherIllustration } from '@/components/WeatherIllustration';
+import { PartnerAdCard } from '@/components/PartnerAdCard';
 import {
   CITIES,
   formatTemp,
   formatWind,
+  getAqiAdLevel,
   getAqiMeta,
   HourlyPoint,
 } from '@/lib/weather-data';
@@ -17,6 +19,7 @@ export function DashboardView() {
     activeCity,
     selectCity,
     activeTheme,
+    isThemeOverride,
     effectiveSnapshot,
     tempUnit,
     windUnit,
@@ -28,6 +31,10 @@ export function DashboardView() {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const aqiMeta = getAqiMeta(effectiveSnapshot.aqi);
+  const currentAdLevel =
+    activeCity.id === 'ulaanbaatar' && !isThemeOverride && airFeed.level
+      ? airFeed.level
+      : getAqiAdLevel(effectiveSnapshot.aqi);
 
   const chartPoints = useMemo(() => {
     return activeCity.hourly.slice(0, 10);
@@ -274,6 +281,9 @@ export function DashboardView() {
             </div>
           )}
         </section>
+
+        {/* Partner Ad Card matched to current AQI level */}
+        <PartnerAdCard currentLevel={currentAdLevel} />
 
         {/* Hourly Forecast Chart */}
         <section className="rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 flex flex-col gap-4">

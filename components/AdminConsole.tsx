@@ -73,6 +73,10 @@ interface DashboardSnapshot {
   stationCount: number;
   updatedAt: string | null;
   readingsCount: number;
+  weather: {
+    tempC: number;
+    cond: string;
+  } | null;
   aiExplanation: {
     aqi: number;
     level: string;
@@ -231,6 +235,7 @@ export function AdminConsole() {
     stationCount: 0,
     updatedAt: null,
     readingsCount: 0,
+    weather: null,
     aiExplanation: null,
   });
   const [ads, setAds] = useState<AdRecord[]>([]);
@@ -362,12 +367,24 @@ export function AdminConsole() {
             }
           : null;
 
+      const rawWeather =
+        cacheData?.weather && typeof cacheData.weather === 'object'
+          ? (cacheData.weather as Record<string, unknown>)
+          : null;
+      const weatherSummary =
+        rawWeather &&
+        typeof rawWeather.tempC === 'number' &&
+        typeof rawWeather.cond === 'string'
+          ? { tempC: rawWeather.tempC, cond: rawWeather.cond }
+          : null;
+
       setSnapshot({
         avgAqi,
         level,
         stationCount: stationsArr.length,
         updatedAt,
         readingsCount,
+        weather: weatherSummary,
         aiExplanation,
       });
 
@@ -381,7 +398,7 @@ export function AdminConsole() {
           id: d.id,
           partner: String(data.partner || ''),
           title: String(data.title || ''),
-          imageUrl: String(data.imageUrl || ''),
+          imageUrl: String(data.image || data.imageUrl || ''),
           link: String(data.link || ''),
           levels: Array.isArray(data.levels)
             ? data.levels.map((l: unknown) => String(l))
@@ -585,7 +602,7 @@ export function AdminConsole() {
       setFormError('Image URL нь http:// эсвэл https:// хаяг байх ёстой.');
       return;
     }
-    if (!isValidHttpUrl(link) || link.length > 500) {
+    if (link && (!isValidHttpUrl(link) || link.length > 500)) {
       setFormError('Link нь http:// эсвэл https:// хаяг байх ёстой.');
       return;
     }
@@ -604,7 +621,7 @@ export function AdminConsole() {
           await updateDoc(doc(db, 'ads', editingAd.id), {
             partner,
             title,
-            imageUrl,
+            image: imageUrl,
             link,
             levels,
             active: formState.active,
@@ -622,7 +639,7 @@ export function AdminConsole() {
           await addDoc(collection(db, 'ads'), {
             partner,
             title,
-            imageUrl,
+            image: imageUrl,
             link,
             levels,
             active: formState.active,
@@ -939,7 +956,10 @@ export function AdminConsole() {
               1. Системийн төлөв (Dashboard)
             </h2>
             <span className="text-[12px] text-dark-on-surface-variant tabular-nums">
-              {snapshot.stationCount} станц · Firestore кэш
+              {snapshot.weather
+                ? `${Math.round(snapshot.weather.tempC)}°C (${snapshot.weather.cond}) · `
+                : ''}
+              {snapshot.stationCount} станц · 10 мин кэш
             </span>
           </div>
 
@@ -1357,18 +1377,17 @@ export function AdminConsole() {
                   htmlFor="ad-link"
                   className="text-[13px] font-medium text-dark-on-surface"
                 >
-                  Холбоос (Link)
+                  Холбоос (Link — заавал биш)
                 </label>
                 <input
                   id="ad-link"
                   type="url"
-                  required
                   maxLength={500}
                   value={formState.link}
                   onChange={(e) =>
                     setFormState((p) => ({ ...p, link: e.target.value }))
                   }
-                  placeholder="https://example.com/offer"
+                  placeholder="https://example.com/offer (хоосон бол постер руу орно)"
                   className="px-3.5 py-2.5 rounded-[12px] bg-dark-surface-container-low border border-dark-outline-variant text-[14px] text-dark-on-surface placeholder:text-dark-outline focus:outline-none focus:border-primary"
                 />
               </div>

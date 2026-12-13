@@ -1,6 +1,14 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { testConnection } from '@/firebase';
 import {
   CITIES,
@@ -24,6 +32,21 @@ export interface WaqiStation {
   time: string;
 }
 
+export interface LiveWeatherSnapshot {
+  tempC: number;
+  feelsLikeC: number;
+  highC: number;
+  lowC: number;
+  humid: number;
+  windKmh: number;
+  windDir: string;
+  cond: string;
+  uv: string;
+  sunrise: string;
+  sunset: string;
+  theme: WeatherThemeKey;
+}
+
 export interface AirFeedState {
   loading: boolean;
   configured: boolean;
@@ -33,6 +56,7 @@ export interface AirFeedState {
   level: string | null;
   cleanest3: WaqiStation[];
   dirtiest3: WaqiStation[];
+  weather: LiveWeatherSnapshot | null;
   updatedAt: string | null;
   error: string | null;
 }
@@ -93,6 +117,74 @@ interface WeatherContextValue {
   };
 }
 
+const AUTO_REFRESH_MS = 10 * 60 * 1000; // 10 minutes
+const VALID_THEME_KEYS = new Set<WeatherThemeKey>([
+  'sunny',
+  'cloudy',
+  'rainy',
+  'snowy',
+  'stormy',
+  'night',
+]);
+
+function parseWeatherSnapshot(raw: unknown): LiveWeatherSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const w = raw as Record<string, unknown>;
+  const tempC = Number(w.tempC);
+  const feelsLikeC = Number(w.feelsLikeC);
+  const highC = Number(w.highC);
+  const lowC = Number(w.lowC);
+  const humid = Number(w.humid);
+  const windKmh = Number(w.windKmh);
+
+  if (
+    !Number.isFinite(tempC) ||
+    !Number.isFinite(feelsLikeC) ||
+    !Number.isFinite(highC) ||
+    !Number.isFinite(lowC) ||
+    !Number.isFinite(humid) ||
+    !Number.isFinite(windKmh)
+  ) {
+    return null;
+  }
+
+  const theme =
+    typeof w.theme === 'string' && VALID_THEME_KEYS.has(w.theme as WeatherThemeKey)
+      ? (w.theme as WeatherThemeKey)
+      : 'cloudy';
+
+  return {
+    tempC,
+    feelsLikeC,
+    highC,
+    lowC,
+    humid,
+    windKmh,
+    windDir: typeof w.windDir === 'string' && w.windDir ? w.windDir : 'Баруун хойд',
+    cond: typeof w.cond === 'string' && w.cond ? w.cond : 'Цэлмэг',
+    uv: typeof w.uv === 'string' && w.uv ? w.uv : '2 Бага',
+    sunrise: typeof w.sunrise === 'string' && w.sunrise ? w.sunrise : '07:42',
+    sunset: typeof w.sunset === 'string' && w.sunset ? w.sunset : '17:30',
+    theme,
+  };
+}
+
+function getDynamicAqiAdvice(aqi: number): string {
+  if (aqi <= 50) {
+    return 'Агаарын чанар сайн байна. Гадаа спортоор хичээллэх, салхилахад тохиромжтой.';
+  }
+  if (aqi <= 100) {
+    return 'Агаарын чанар дунд зэрэг. Хэт мэдрэг хүмүүс гадаа удаан ачаалал авахаас зайлсхийнэ үү.';
+  }
+  if (aqi <= 150) {
+    return 'Мэдрэг бүлгийн хүмүүст тохиромжгүй. Гадаа удаан гүйх бол амны хаалт зүүхийг зөвлөнө.';
+  }
+  if (aqi <= 200) {
+    return 'Агаарын бохирдол их байна. Гадаа идэвхтэй дасгал хөдөлгөөнөө багасгаж, KN95 маск зүүнэ үү.';
+  }
+  return 'Агаарын бохирдол аюултай түвшинд хүрлээ. Цонхоо хааж, агаар цэвэршүүлэгч ашиглана уу.';
+}
+
 const WeatherContext = createContext<WeatherContextValue | null>(null);
 
 export function WeatherProvider({ children }: { children: React.ReactNode }) {
@@ -127,9 +219,21 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     level: null,
     cleanest3: [],
     dirtiest3: [],
+    weather: null,
     updatedAt: null,
     error: null,
   });
+
+  const activeCityIdRef = useRef<string>('ulaanbaatar');
+  const isThemeOverrideRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    activeCityIdRef.current = activeCityId;
+  }, [activeCityId]);
+
+  useEffect(() => {
+    isThemeOverrideRef.current = isThemeOverride;
+  }, [isThemeOverride]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -140,27 +244,25 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isDarkMode]);
 
-  const fetchAirFromServer = useCallback(async (showLoading = true) => {
-    if (showLoading) {
-      setAirFeed((prev) => ({ ...prev, loading: true, error: null }));
-    }
-    try {
-      const res = await fetch('/api/air', { cache: 'no-store' });
-      const data = await res.json();
-
-      if (!res.ok) {
-        setAirFeed({
+  const applyServerPayload = useCallback(
+    (resOk: boolean, data: Record<string, unknown>) => {
+      if (!resOk) {
+        setAirFeed((prev) => ({
           loading: false,
           configured: Boolean(data?.configured),
-          source: null,
-          stations: [],
-          avgAqi: null,
-          level: null,
-          cleanest3: [],
-          dirtiest3: [],
-          updatedAt: null,
-          error: data?.error || 'Агаарын чанарын өгөгдөл татаж чадсангүй.',
-        });
+          source: prev.source,
+          stations: prev.stations,
+          avgAqi: prev.avgAqi,
+          level: prev.level,
+          cleanest3: prev.cleanest3,
+          dirtiest3: prev.dirtiest3,
+          weather: prev.weather,
+          updatedAt: prev.updatedAt,
+          error:
+            typeof data?.error === 'string' && data.error
+              ? data.error
+              : 'Агаарын чанарын өгөгдөл татаж чадсангүй.',
+        }));
         return;
       }
 
@@ -174,74 +276,62 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const parsedWeather = parseWeatherSnapshot(data.weather);
+      if (
+        parsedWeather &&
+        activeCityIdRef.current === 'ulaanbaatar' &&
+        !isThemeOverrideRef.current
+      ) {
+        setActiveTheme(parsedWeather.theme);
+      }
+
       setAirFeed({
         loading: false,
         configured: true,
         source: data.source === 'cache' || data.source === 'waqi' ? data.source : null,
-        stations: Array.isArray(data.stations) ? data.stations : [],
+        stations: Array.isArray(data.stations) ? (data.stations as WaqiStation[]) : [],
         avgAqi: typeof data.avgAqi === 'number' ? data.avgAqi : null,
         level: typeof data.level === 'string' ? data.level : null,
-        cleanest3: Array.isArray(data.cleanest3) ? data.cleanest3 : [],
-        dirtiest3: Array.isArray(data.dirtiest3) ? data.dirtiest3 : [],
+        cleanest3: Array.isArray(data.cleanest3) ? (data.cleanest3 as WaqiStation[]) : [],
+        dirtiest3: Array.isArray(data.dirtiest3) ? (data.dirtiest3 as WaqiStation[]) : [],
+        weather: parsedWeather,
         updatedAt: updatedIso || null,
         error: null,
       });
-    } catch {
-      setAirFeed((prev) => ({
-        ...prev,
-        loading: false,
-        error: 'Сервертэй холбогдоход алдаа гарлаа.',
-      }));
-    }
-  }, []);
+    },
+    []
+  );
 
+  const fetchAirFromServer = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) {
+        setAirFeed((prev) => ({ ...prev, loading: true, error: null }));
+      }
+      try {
+        const res = await fetch('/api/air', { cache: 'no-store' });
+        const data = (await res.json()) as Record<string, unknown>;
+        applyServerPayload(res.ok, data);
+      } catch {
+        setAirFeed((prev) => ({
+          ...prev,
+          loading: false,
+          error: 'Сервертэй холбогдоход алдаа гарлаа.',
+        }));
+      }
+    },
+    [applyServerPayload]
+  );
+
+  // Initial load of weather + air quality
   useEffect(() => {
     testConnection();
     let active = true;
     (async () => {
       try {
         const res = await fetch('/api/air', { cache: 'no-store' });
-        const data = await res.json();
+        const data = (await res.json()) as Record<string, unknown>;
         if (!active) return;
-
-        if (!res.ok) {
-          setAirFeed({
-            loading: false,
-            configured: Boolean(data?.configured),
-            source: null,
-            stations: [],
-            avgAqi: null,
-            level: null,
-            cleanest3: [],
-            dirtiest3: [],
-            updatedAt: null,
-            error: data?.error || 'Агаарын чанарын өгөгдөл татаж чадсангүй.',
-          });
-          return;
-        }
-
-        const updatedIso = typeof data.updatedAt === 'string' ? data.updatedAt : '';
-        if (updatedIso) {
-          const dt = new Date(updatedIso);
-          if (!Number.isNaN(dt.getTime())) {
-            const hh = String(dt.getHours()).padStart(2, '0');
-            const mm = String(dt.getMinutes()).padStart(2, '0');
-            setLastUpdatedLabel(`${hh}:${mm}`);
-          }
-        }
-
-        setAirFeed({
-          loading: false,
-          configured: true,
-          source: data.source === 'cache' || data.source === 'waqi' ? data.source : null,
-          stations: Array.isArray(data.stations) ? data.stations : [],
-          avgAqi: typeof data.avgAqi === 'number' ? data.avgAqi : null,
-          level: typeof data.level === 'string' ? data.level : null,
-          cleanest3: Array.isArray(data.cleanest3) ? data.cleanest3 : [],
-          dirtiest3: Array.isArray(data.dirtiest3) ? data.dirtiest3 : [],
-          updatedAt: updatedIso || null,
-          error: null,
-        });
+        applyServerPayload(res.ok, data);
       } catch {
         if (!active) return;
         setAirFeed((prev) => ({
@@ -255,7 +345,31 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyServerPayload]);
+
+  // Automatic 10-minute refresh loop (pauses when tab is hidden)
+  const lastUpdatedIso = airFeed.updatedAt;
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchAirFromServer(false);
+      }
+    }, AUTO_REFRESH_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) return;
+      const lastMs = lastUpdatedIso ? Date.parse(lastUpdatedIso) : 0;
+      if (!lastMs || Number.isNaN(lastMs) || Date.now() - lastMs >= AUTO_REFRESH_MS) {
+        void fetchAirFromServer(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchAirFromServer, lastUpdatedIso]);
 
   const activeCity = useMemo(
     () => CITIES.find((c) => c.id === activeCityId) ?? CITIES[0],
@@ -274,7 +388,11 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     const city = CITIES.find((c) => c.id === cityId);
     if (!city) return;
     setActiveCityId(cityId);
-    setActiveTheme(city.defaultTheme);
+    setActiveTheme(
+      cityId === 'ulaanbaatar' && airFeed.weather
+        ? airFeed.weather.theme
+        : city.defaultTheme
+    );
     setIsThemeOverride(false);
   };
 
@@ -328,7 +446,7 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     setLastUpdatedLabel(`${hh}:${mm}`);
-    fetchAirFromServer();
+    void fetchAirFromServer();
   };
 
   const effectiveSnapshot = useMemo(() => {
@@ -353,29 +471,29 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    const liveCityAqi =
-      activeCity.id === 'ulaanbaatar' && airFeed.avgAqi !== null && airFeed.avgAqi > 0
-        ? airFeed.avgAqi
-        : activeCity.aqi;
+    const isUbLive = activeCity.id === 'ulaanbaatar';
+    const hasLiveAqi = isUbLive && airFeed.avgAqi !== null && airFeed.avgAqi > 0;
+    const liveCityAqi = hasLiveAqi ? (airFeed.avgAqi as number) : activeCity.aqi;
+    const liveWeather = isUbLive ? airFeed.weather : null;
 
     return {
-      tempC: activeCity.tempC,
-      feelsLikeC: activeCity.feelsLikeC,
-      highC: activeCity.highC,
-      lowC: activeCity.lowC,
-      cond: activeCity.cond,
-      windKmh: activeCity.windKmh,
-      humid: activeCity.humid,
+      tempC: liveWeather ? liveWeather.tempC : activeCity.tempC,
+      feelsLikeC: liveWeather ? liveWeather.feelsLikeC : activeCity.feelsLikeC,
+      highC: liveWeather ? liveWeather.highC : activeCity.highC,
+      lowC: liveWeather ? liveWeather.lowC : activeCity.lowC,
+      cond: liveWeather ? liveWeather.cond : activeCity.cond,
+      windKmh: liveWeather ? liveWeather.windKmh : activeCity.windKmh,
+      humid: liveWeather ? liveWeather.humid : activeCity.humid,
       aqi: liveCityAqi,
       pm25: activeCity.pm25,
       pm10: activeCity.pm10,
       no2: activeCity.no2,
       o3: activeCity.o3,
-      uv: activeCity.uv,
-      sunrise: activeCity.sunrise,
-      advice: activeCity.advice,
+      uv: liveWeather ? liveWeather.uv : activeCity.uv,
+      sunrise: liveWeather ? liveWeather.sunrise : activeCity.sunrise,
+      advice: hasLiveAqi ? getDynamicAqiAdvice(liveCityAqi) : activeCity.advice,
     };
-  }, [activeCity, activeTheme, isThemeOverride, airFeed.avgAqi]);
+  }, [activeCity, activeTheme, isThemeOverride, airFeed.avgAqi, airFeed.weather]);
 
   return (
     <WeatherContext.Provider

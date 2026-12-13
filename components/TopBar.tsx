@@ -29,6 +29,7 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
     lastUpdatedLabel,
     refreshTimestamp,
     tempUnit,
+    airFeed,
   } = useWeather();
 
   const [query, setQuery] = useState('');
@@ -72,7 +73,9 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
             {activeCity.name}, {activeCity.country}
           </h1>
           <div className="flex items-center gap-2 font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            <span className="truncate">Шинэчлэгдсэн {lastUpdatedLabel} · Орон нутгийн цаг</span>
+            <span className="truncate">
+              Шинэчлэгдсэн {lastUpdatedLabel} · 10 мин тутамд
+            </span>
             <button
               type="button"
               onClick={refreshTimestamp}
@@ -80,7 +83,7 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
               aria-label="Мэдээлэл шинэчлэх"
               className="p-0.5 rounded hover:text-primary dark:hover:text-rainy-accent transition-colors"
             >
-              <RefreshCw className="w-3 h-3" />
+              <RefreshCw className={`w-3 h-3 ${airFeed.loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
