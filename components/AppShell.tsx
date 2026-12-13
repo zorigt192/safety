@@ -12,6 +12,7 @@ import { RadarView } from '@/components/RadarView';
 import { CitiesView } from '@/components/CitiesView';
 import { ProductsView } from '@/components/ProductsView';
 import { SettingsView } from '@/components/SettingsView';
+import { WeatherAssistant } from '@/components/WeatherAssistant';
 
 function ShellContent() {
   const { activeNav } = useWeather();
@@ -42,7 +43,7 @@ function ShellContent() {
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar onOpenMobileMenu={() => setMobileOpen(true)} />
-        <main className="flex-1">
+        <main className="flex-1 pb-20 sm:pb-16">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeNav}
@@ -56,6 +57,7 @@ function ShellContent() {
           </AnimatePresence>
         </main>
       </div>
+      <WeatherAssistant />
     </div>
   );
 }
