@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Manrope, IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
@@ -23,9 +23,23 @@ const jetbrainsMono = JetBrains_Mono({
   display: 'swap',
 });
 
+export const viewport: Viewport = {
+  themeColor: '#080F20',
+};
+
 export const metadata: Metadata = {
   title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
   description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Агаар',
+  },
+  icons: {
+    icon: '/icon-512.png',
+    apple: '/icon-512.png',
+  },
   openGraph: {
     title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
     description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',

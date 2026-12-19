@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="mn" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ARAAP UB — Монгол орны бүх сумдын агаарын чанарын газрын зураг</title>
+    <link rel="stylesheet" href="/vendor/leaflet.css" />
+    <link rel="stylesheet" href="/css/mongolia-aqi.css" />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at top left, #0f1d38 0%, #070d1b 55%, #040812 100%);
+        color: #f1f5f9;
+        font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+      }
+      .page-wrap {
+        max-width: 1380px;
+        margin: 0 auto;
+        padding: 20px 18px 40px;
+      }
+      .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .page-title {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .page-sub {
+        margin: 4px 0 0;
+        font-size: 13px;
+        color: #94a3b8;
+      }
+      .back-link {
+        color: #7dd3fc;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .back-link:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page-wrap">
+      <header class="page-head">
+        <div>
+          <h1 class="page-title">ARAAP UB — Монгол орны 339 сум, дүүргийн агаарын чанар</h1>
+          <p class="page-sub">
+            21 аймаг, 330 сум, Улаанбаатарын 9 дүүрэг · Загварчилсан тооцоолол (Open-Meteo CAMS)
+          </p>
+        </div>
+        <a class="back-link" href="/">← Үндсэн самбар руу буцах</a>
+      </header>
+      <div id="mongolia-aqi-root"></div>
+    </main>
+
+    <script src="/vendor/leaflet.js"></script>
+    <script src="/vendor/turf.min.js"></script>
+    <script src="/js/mongolia-aqi-map.js"></script>
+    <script>
+      window.addEventListener('DOMContentLoaded', function () {
+        if (window.AraapMongoliaAqi) {
+          window.AraapMongoliaAqi.mount('mongolia-aqi-root');
+        }
+      });
+    </script>
+  </body>
+</html>

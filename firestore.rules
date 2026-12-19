@@ -131,6 +131,26 @@ service cloud.firestore {
         && incoming().clicks == existing().clicks + 1;
     }
 
+    function isValidPushSub(data) {
+      return data.keys().hasAll(['endpoint', 'keys', 'createdAt'])
+        && data.keys().hasOnly(['endpoint', 'keys', 'createdAt'])
+        && data.endpoint is string && data.endpoint.size() >= 10 && data.endpoint.size() <= 2000 && data.endpoint.matches('^https://.+')
+        && data.keys is map
+        && data.keys.keys().hasAll(['p256dh', 'auth'])
+        && data.keys.keys().hasOnly(['p256dh', 'auth'])
+        && data.keys.p256dh is string && data.keys.p256dh.size() >= 10 && data.keys.p256dh.size() <= 512
+        && data.keys.auth is string && data.keys.auth.size() >= 8 && data.keys.auth.size() <= 256
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAlertState(data) {
+      return data.keys().hasAll(['lastLevel', 'lastSentAt', 'sent'])
+        && data.keys().hasOnly(['lastLevel', 'lastSentAt', 'sent'])
+        && data.lastLevel is string && data.lastLevel.size() >= 1 && data.lastLevel.size() <= 64
+        && data.lastSentAt is timestamp
+        && data.sent is int && data.sent >= 0 && data.sent <= 100000;
+    }
+
     match /cache/{cacheId} {
       allow get: if isValidId(cacheId) && cacheId == 'latest';
       allow list: if false;
@@ -204,6 +224,31 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
       allow list, create, update, delete: if false;
+    }
+
+    match /pushSubs/{subId} {
+      allow get: if isValidId(subId);
+      allow list: if true;
+      allow create: if isValidId(subId)
+        && isValidPushSub(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(subId);
+    }
+
+    match /alerts/{docId} {
+      allow get: if isValidId(docId) && docId == 'state';
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && docId == 'state'
+        && isValidAlertState(incoming())
+        && incoming().lastSentAt == request.time;
+      allow update: if isValidId(docId)
+        && docId == 'state'
+        && isValidAlertState(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastLevel', 'lastSentAt', 'sent'])
+        && incoming().lastSentAt == request.time;
+      allow delete: if false;
     }
   }
 }

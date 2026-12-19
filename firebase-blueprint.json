@@ -183,6 +183,53 @@
         }
       },
       "required": ["email", "role"]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Web Push browser subscription keyed by SHA-256 hex digest of endpoint.",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 10,
+          "pattern": "^https://.+",
+          "description": "Push service endpoint URL."
+        },
+        "keys": {
+          "type": "object",
+          "description": "Encryption keys (p256dh, auth) for Web Push delivery."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when subscription was created."
+        }
+      },
+      "required": ["endpoint", "keys", "createdAt"]
+    },
+    "AlertState": {
+      "title": "AlertState",
+      "description": "Tracks last sent AQI alert level, timestamp, and sent count at alerts/state.",
+      "type": "object",
+      "properties": {
+        "lastLevel": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "description": "Last AQI level for which an alert was dispatched."
+        },
+        "lastSentAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last alert dispatch."
+        },
+        "sent": {
+          "type": "integer",
+          "description": "Number of push notifications delivered in the last alert run."
+        }
+      },
+      "required": ["lastLevel", "lastSentAt", "sent"]
     }
   },
   "firestore": {
@@ -205,6 +252,14 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Server/Console-managed admin UID registry."
+    },
+    "/pushSubs/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Browser Web Push subscriptions keyed by SHA-256 hex of endpoint."
+    },
+    "/alerts/{docId}": {
+      "schema": { "$ref": "#/entities/AlertState" },
+      "description": "Alert dispatch deduplication state stored at alerts/state."
     }
   }
 }

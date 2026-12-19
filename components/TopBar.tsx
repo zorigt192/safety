@@ -3,6 +3,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Menu, Navigation, RefreshCw, Search } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
+import { PushNotifyButton } from '@/components/PushNotifyButton';
 import {
   CITIES,
   formatTemp,
@@ -182,6 +184,9 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
             );
           })}
         </div>
+
+        <PushNotifyButton />
+        <PWAInstallButton />
       </div>
     </header>
   );
