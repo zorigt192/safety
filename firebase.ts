@@ -1,12 +1,14 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
-  doc,
-  getDocFromServer,
   getFirestore,
   initializeFirestore,
 } from 'firebase/firestore';
-import { getFirestore as getLiteFirestore } from 'firebase/firestore/lite';
+import {
+  doc as liteDoc,
+  getDoc as liteGetDoc,
+  getFirestore as getLiteFirestore,
+} from 'firebase/firestore/lite';
 import firebaseConfig from './firebase-applet-config.json';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
@@ -91,7 +93,7 @@ export async function testConnection(): Promise<void> {
   if (connectionTested) return;
   connectionTested = true;
   try {
-    await getDocFromServer(doc(db, 'cache', 'latest'));
+    await liteGetDoc(liteDoc(serverDb, 'cache', 'latest'));
   } catch (error) {
     if (
       error instanceof Error &&

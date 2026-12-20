@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '@/firebase';
+import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore/lite';
+import { serverDb as db, handleFirestoreError, OperationType } from '@/firebase';
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '';
 

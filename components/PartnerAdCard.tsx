@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, getDocs, limit, query, where } from 'firebase/firestore/lite';
 import { ExternalLink, ImageOff } from 'lucide-react';
-import { db } from '@/firebase';
+import { serverDb as db } from '@/firebase';
 
 interface PublicAdItem {
   id: string;
