@@ -28,7 +28,7 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
     selectCity,
     activeTheme,
     applyTheme,
-    lastUpdatedLabel,
+    updatedMeta,
     refreshTimestamp,
     tempUnit,
     airFeed,
@@ -74,27 +74,33 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
           <h1 className="font-headline text-[18px] leading-[24px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
             {activeCity.name}, {activeCity.country}
           </h1>
-          <div className="flex items-center gap-2 font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            <span className="truncate">
-              Шинэчлэгдсэн {lastUpdatedLabel} · 10 мин тутамд
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="truncate tabular-nums">
+              Шинэчлэгдсэн {updatedMeta.dateTimeLabel}
+              {updatedMeta.relativeLabel ? ` (${updatedMeta.relativeLabel})` : ''} · 10 мин тутамд
             </span>
+            {updatedMeta.isStale && (
+              <span className="text-warning font-semibold whitespace-nowrap">
+                · Хуучирсан
+              </span>
+            )}
             <button
               type="button"
               onClick={refreshTimestamp}
               title="Мэдээлэл шинэчлэх"
               aria-label="Мэдээлэл шинэчлэх"
-              className="p-0.5 rounded hover:text-primary dark:hover:text-rainy-accent transition-colors"
+              className="p-0.5 rounded hover:text-primary dark:hover:text-rainy-accent transition-colors shrink-0"
             >
-              <RefreshCw className={`w-3 h-3 ${airFeed.loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${airFeed.loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Right: Search & 6-Theme Switcher */}
-      <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+      {/* Right: Search, 6-Theme Switcher & Actions */}
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
         {/* Search Input with Live Dropdown */}
-        <div className="relative w-52 sm:w-56">
+        <div className="relative w-48 sm:w-56">
           <Search className="w-4 h-4 text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={inputRef}
@@ -113,7 +119,7 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
             }}
             placeholder="Хот, дүүрэг хайх..."
             aria-label="Хот хайх"
-            className="w-full pl-9 pr-3 py-2 rounded-[10px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[14px] leading-[20px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+            className="w-full h-9 pl-9 pr-3 rounded-[10px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[13px] leading-[18px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
           />
 
           {searchFocused && (
@@ -159,7 +165,7 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
 
         {/* 6-Theme Switcher */}
         <div
-          className="flex items-center gap-1 p-1 rounded-full bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant overflow-x-auto max-w-full"
+          className="flex items-center gap-0.5 p-1 h-9 rounded-full bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant overflow-x-auto max-w-full"
           role="tablist"
           aria-label="Динамик загвар"
         >
@@ -173,7 +179,7 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => applyTheme(key)}
-                className={`px-2.5 py-1 rounded-full font-label text-[12px] leading-[16px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`h-full px-2.5 rounded-full font-label text-[12px] leading-[16px] font-medium transition-colors whitespace-nowrap shrink-0 flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   isSelected
                     ? 'bg-primary text-on-primary'
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
@@ -185,8 +191,10 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
           })}
         </div>
 
-        <PushNotifyButton />
-        <PWAInstallButton />
+        <div className="flex items-center gap-2 shrink-0">
+          <PushNotifyButton />
+          <PWAInstallButton />
+        </div>
       </div>
     </header>
   );

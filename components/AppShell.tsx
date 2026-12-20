@@ -51,11 +51,11 @@ function ShellContent() {
   };
 
   return (
-    <div className="min-h-screen flex bg-light-background dark:bg-dark-background">
+    <div className="min-h-screen flex overflow-x-clip bg-light-background dark:bg-dark-background">
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar onOpenMobileMenu={() => setMobileOpen(true)} />
-        <main className="flex-1">
+        <main className="flex-1 min-w-0">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeNav}

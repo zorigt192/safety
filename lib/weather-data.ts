@@ -93,9 +93,157 @@ export interface CityLocation {
   advice: string;
   mapX: number; // 0..100 percentage on UB basin map
   mapY: number; // 0..100 percentage on UB basin map
+  lat: number;
+  lon: number;
   elevationM: number;
   hourly: HourlyPoint[];
   weekly: DailyForecastItem[];
+}
+
+export const UB_TIMEZONE = 'Asia/Ulaanbaatar';
+
+const PM25_US_EPA_2024_BREAKPOINTS: ReadonlyArray<[number, number, number, number]> = [
+  [0.0, 9.0, 0, 50],
+  [9.1, 35.4, 51, 100],
+  [35.5, 55.4, 101, 150],
+  [55.5, 125.4, 151, 200],
+  [125.5, 225.4, 201, 300],
+  [225.5, 325.4, 301, 500],
+];
+
+/**
+ * Converts 24h-equivalent PM2.5 (µg/m³) to US EPA AQI (2024 standard).
+ * Truncates concentration to 0.1 µg/m³ per EPA Technical Assistance Document.
+ */
+export function pm25ToUsAqi(pm25: number): number {
+  if (!Number.isFinite(pm25) || pm25 <= 0) return 0;
+  const c = Math.floor(pm25 * 10) / 10;
+  for (const [cLow, cHigh, iLow, iHigh] of PM25_US_EPA_2024_BREAKPOINTS) {
+    if (c <= cHigh) {
+      return Math.round(((iHigh - iLow) / (cHigh - cLow)) * (c - cLow) + iLow);
+    }
+  }
+  return 500;
+}
+
+/**
+ * Inverse piecewise-linear estimate of PM2.5 (µg/m³) from US EPA AQI (2024 standard).
+ */
+export function usAqiToPm25(aqi: number): number {
+  if (!Number.isFinite(aqi) || aqi <= 0) return 0;
+  const clamped = Math.min(500, Math.round(aqi));
+  for (const [cLow, cHigh, iLow, iHigh] of PM25_US_EPA_2024_BREAKPOINTS) {
+    if (clamped <= iHigh) {
+      const pm = ((clamped - iLow) / (iHigh - iLow)) * (cHigh - cLow) + cLow;
+      return Number(pm.toFixed(1));
+    }
+  }
+  return 325.4;
+}
+
+const MN_WEEKDAYS = [
+  'Ням',
+  'Даваа',
+  'Мягмар',
+  'Лхагва',
+  'Пүрэв',
+  'Баасан',
+  'Бямба',
+];
+
+export function getUbDayInfo(offsetDays: number, referenceDate = new Date()): {
+  day: string;
+  dateLabel: string;
+} {
+  const target = new Date(referenceDate.getTime() + offsetDays * 86_400_000);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: UB_TIMEZONE,
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+  }).formatToParts(target);
+
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const dayNum = parts.find((p) => p.type === 'day')?.value ?? '01';
+  const wdShort = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';
+  const wdIdxMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  const wdIdx = wdIdxMap[wdShort] ?? 0;
+
+  return {
+    day: offsetDays === 0 ? 'Өнөөдөр' : MN_WEEKDAYS[wdIdx],
+    dateLabel: `${month}/${dayNum}`,
+  };
+}
+
+export function getUbHourLabel(offsetHours: number, referenceDate = new Date()): string {
+  if (offsetHours === 0) return 'Одоо';
+  const target = new Date(referenceDate.getTime() + offsetHours * 3_600_000);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: UB_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(target);
+  const rawHour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+  const hh = rawHour === '24' ? '00' : rawHour;
+  return `${hh}:00`;
+}
+
+export function formatUbUpdatedMeta(
+  iso: string | null | undefined,
+  loading: boolean
+): {
+  dateTimeLabel: string;
+  relativeLabel: string | null;
+  isStale: boolean;
+} {
+  if (!iso) {
+    return {
+      dateTimeLabel: loading ? 'Ачаалж байна...' : '—',
+      relativeLabel: null,
+      isStale: false,
+    };
+  }
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) {
+    return { dateTimeLabel: '—', relativeLabel: null, isStale: false };
+  }
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: UB_TIMEZONE,
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(dt);
+  const mm = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const dd = parts.find((p) => p.type === 'day')?.value ?? '01';
+  const rawH = parts.find((p) => p.type === 'hour')?.value ?? '00';
+  const hh = rawH === '24' ? '00' : rawH;
+  const min = parts.find((p) => p.type === 'minute')?.value ?? '00';
+
+  const diffMin = Math.max(0, Math.round((Date.now() - dt.getTime()) / 60_000));
+  let relativeLabel = 'саяхан';
+  if (diffMin >= 1 && diffMin < 60) {
+    relativeLabel = `${diffMin} мин өмнө`;
+  } else if (diffMin >= 60) {
+    const hrs = Math.round(diffMin / 60);
+    relativeLabel = `${hrs} цагийн өмнө`;
+  }
+
+  return {
+    dateTimeLabel: `${mm}/${dd} ${hh}:${min}`,
+    relativeLabel,
+    isStale: diffMin >= 60,
+  };
 }
 
 export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
@@ -109,7 +257,7 @@ export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
     cond: 'Цэлмэг, хүйтэн',
     windKmh: 14,
     humid: 42,
-    aqi: 142,
+    aqi: pm25ToUsAqi(54.2),
     aqiShortStatus: 'Бохирдолтой',
     aqiLevel: 'Мэдрэг бүлэгт муу',
     pm25: 54.2,
@@ -151,7 +299,7 @@ export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
     cond: 'Бага зэргийн бороо',
     windKmh: 18,
     humid: 84,
-    aqi: 34,
+    aqi: pm25ToUsAqi(8.4),
     aqiShortStatus: 'Цэвэр',
     aqiLevel: 'Сайн',
     pm25: 8.4,
@@ -172,7 +320,7 @@ export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
     cond: 'Цас орно',
     windKmh: 22,
     humid: 76,
-    aqi: 68,
+    aqi: pm25ToUsAqi(20.1),
     aqiShortStatus: 'Хэвийн',
     aqiLevel: 'Дунд зэрэг',
     pm25: 20.1,
@@ -193,7 +341,7 @@ export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
     cond: 'Хүчтэй салхи',
     windKmh: 38,
     humid: 89,
-    aqi: 28,
+    aqi: pm25ToUsAqi(6.8),
     aqiShortStatus: 'Маш цэвэр',
     aqiLevel: 'Сайн',
     pm25: 6.8,
@@ -214,9 +362,9 @@ export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
     cond: 'Цэлмэг шөнө',
     windKmh: 8,
     humid: 48,
-    aqi: 176,
+    aqi: pm25ToUsAqi(104.5),
     aqiShortStatus: 'Муу',
-    aqiLevel: 'Эрүүл мэндэд муу',
+    aqiLevel: 'Муу',
     pm25: 104.5,
     pm10: 142.0,
     no2: 41,
@@ -227,34 +375,80 @@ export const WEATHER_THEMES: Record<WeatherThemeKey, WeatherThemePreset> = {
   },
 };
 
-function buildHourly(baseTemp: number, baseAqi: number, baseWind: number, theme: WeatherThemeKey): HourlyPoint[] {
+export interface ConsistentHourlyOptions {
+  baseTemp: number;
+  lowC: number;
+  highC: number;
+  baseAqi: number;
+  baseWind: number;
+  baseHumid: number;
+  baseCond: string;
+  theme: WeatherThemeKey;
+  referenceDate?: Date;
+}
+
+export function buildConsistentHourly(opts: ConsistentHourlyOptions): HourlyPoint[] {
+  const {
+    baseTemp,
+    lowC,
+    highC,
+    baseAqi,
+    baseWind,
+    baseHumid,
+    baseCond,
+    theme,
+    referenceDate,
+  } = opts;
+
   const offsets = [
-    { time: 'Одоо', dt: 0, daqi: 0, dw: 0, h: 42, p: 5, cond: 'Цэлмэг' },
-    { time: '20:00', dt: -2, daqi: 12, dw: -2, h: 46, p: 5, cond: 'Цэлмэг' },
-    { time: '22:00', dt: -4, daqi: 24, dw: -4, h: 51, p: 10, cond: 'Хүйтэрнэ' },
-    { time: '00:00', dt: -6, daqi: 26, dw: -5, h: 55, p: 10, cond: 'Утаа өтгөрнө' },
-    { time: '02:00', dt: -8, daqi: 18, dw: -6, h: 58, p: 10, cond: 'Жавартай' },
-    { time: '04:00', dt: -7, daqi: 10, dw: -4, h: 56, p: 15, cond: 'Үүлшинэ' },
-    { time: '06:00', dt: -6, daqi: 4, dw: -2, h: 52, p: 15, cond: 'Манан сийрэнэ' },
-    { time: '08:00', dt: -5, daqi: -6, dw: 1, h: 48, p: 10, cond: 'Нар мандана' },
-    { time: '10:00', dt: -1, daqi: -18, dw: 3, h: 44, p: 5, cond: 'Нартай' },
-    { time: '12:00', dt: 2, daqi: -28, dw: 5, h: 38, p: 0, cond: 'Цэлмэг' },
-    { time: '14:00', dt: 4, daqi: -32, dw: 6, h: 35, p: 0, cond: 'Тогтуун нар' },
-    { time: '16:00', dt: 2, daqi: -20, dw: 4, h: 39, p: 5, cond: 'Бага зэргийн үүл' },
+    { offsetH: 0, dt: 0, daqi: 0, dw: 0, dh: 0, p: 5, cond: baseCond },
+    { offsetH: 2, dt: -2, daqi: 12, dw: -2, dh: 4, p: 5, cond: 'Цэлмэг' },
+    { offsetH: 4, dt: -4, daqi: 24, dw: -4, dh: 9, p: 10, cond: 'Хүйтэрнэ' },
+    { offsetH: 6, dt: -6, daqi: 26, dw: -5, dh: 13, p: 10, cond: 'Утаа өтгөрнө' },
+    { offsetH: 8, dt: -8, daqi: 18, dw: -6, dh: 16, p: 10, cond: 'Жавартай' },
+    { offsetH: 10, dt: -7, daqi: 10, dw: -4, dh: 14, p: 15, cond: 'Үүлшинэ' },
+    { offsetH: 12, dt: -6, daqi: 4, dw: -2, dh: 10, p: 15, cond: 'Манан сийрэнэ' },
+    { offsetH: 14, dt: -5, daqi: -6, dw: 1, dh: 6, p: 10, cond: 'Нар мандана' },
+    { offsetH: 16, dt: -1, daqi: -18, dw: 3, dh: 2, p: 5, cond: 'Нартай' },
+    { offsetH: 18, dt: 2, daqi: -28, dw: 5, dh: -4, p: 0, cond: 'Цэлмэг' },
+    { offsetH: 20, dt: 4, daqi: -32, dw: 6, dh: -7, p: 0, cond: 'Тогтуун нар' },
+    { offsetH: 22, dt: 2, daqi: -20, dw: 4, dh: -3, p: 5, cond: 'Бага зэргийн үүл' },
   ];
+
+  // Anchor curve min/max cleanly to [lowC, highC] while preserving point 0 === baseTemp
+  const rawMin = Math.min(...offsets.map((o) => baseTemp + o.dt));
+  const rawMax = Math.max(...offsets.map((o) => baseTemp + o.dt));
+  const safeLow = Math.min(lowC, baseTemp);
+  const safeHigh = Math.max(highC, baseTemp);
+  const downScale =
+    baseTemp - rawMin > 0 ? (baseTemp - safeLow) / (baseTemp - rawMin) : 0;
+  const upScale =
+    rawMax - baseTemp > 0 ? (safeHigh - baseTemp) / (rawMax - baseTemp) : 0;
 
   const dirs = ['БХ', 'БХ', 'Б', 'Б', 'ЗХ', 'ЗХ', 'Х', 'БХ', 'Б', 'БХ', 'БХ', 'Б'];
 
   return offsets.map((o, idx) => {
     const aqi = Math.max(18, Math.round(baseAqi + o.daqi));
+    const tempC =
+      o.dt === 0
+        ? Math.round(baseTemp)
+        : o.dt < 0
+          ? Math.round(baseTemp + o.dt * downScale)
+          : Math.round(baseTemp + o.dt * upScale);
+    const time = referenceDate
+      ? getUbHourLabel(o.offsetH, referenceDate)
+      : idx === 0
+        ? 'Одоо'
+        : `${String((18 + o.offsetH) % 24).padStart(2, '0')}:00`;
+
     return {
-      time: o.time,
-      tempC: baseTemp + o.dt,
+      time,
+      tempC,
       aqi,
-      pm25: Number((aqi * 0.38).toFixed(1)),
-      windKmh: Math.max(4, baseWind + o.dw),
+      pm25: usAqiToPm25(aqi),
+      windKmh: Math.max(4, Math.round(baseWind + o.dw)),
       windDir: dirs[idx],
-      humid: o.h,
+      humid: Math.min(100, Math.max(10, Math.round(baseHumid + o.dh))),
       precipPct: o.p,
       condition: o.cond,
       theme: idx >= 2 && idx <= 6 ? 'night' : theme,
@@ -262,128 +456,212 @@ function buildHourly(baseTemp: number, baseAqi: number, baseWind: number, theme:
   });
 }
 
-function buildWeekly(baseLow: number, baseHigh: number, baseAqi: number): DailyForecastItem[] {
-  return [
+function buildHourly(
+  baseTemp: number,
+  lowC: number,
+  highC: number,
+  baseAqi: number,
+  baseWind: number,
+  baseHumid: number,
+  baseCond: string,
+  theme: WeatherThemeKey
+): HourlyPoint[] {
+  return buildConsistentHourly({
+    baseTemp,
+    lowC,
+    highC,
+    baseAqi,
+    baseWind,
+    baseHumid,
+    baseCond,
+    theme,
+  });
+}
+
+const WIDTH_CLASSES = ['w-2/5', 'w-1/2', 'w-3/5', 'w-2/3', 'w-3/4', 'w-4/5', 'w-11/12'];
+
+function computeTempBarClass(lowC: number, highC: number, minAll: number, maxAll: number): string {
+  const fullSpan = Math.max(1, maxAll - minAll);
+  const ratio = Math.min(1, Math.max(0.25, (highC - lowC) / fullSpan));
+  const idx = Math.min(
+    WIDTH_CLASSES.length - 1,
+    Math.max(0, Math.round(ratio * (WIDTH_CLASSES.length - 1)))
+  );
+  return WIDTH_CLASSES[idx];
+}
+
+export interface ConsistentWeeklyOptions {
+  baseLow: number;
+  baseHigh: number;
+  baseAqi: number;
+  baseCond: string;
+  baseTheme: WeatherThemeKey;
+  baseWind: number;
+  baseHumid: number;
+  baseUv: string;
+  sunrise: string;
+  sunset: string;
+  referenceDate?: Date;
+}
+
+export function buildConsistentWeekly(opts: ConsistentWeeklyOptions): DailyForecastItem[] {
+  const {
+    baseLow,
+    baseHigh,
+    baseAqi,
+    baseCond,
+    baseTheme,
+    baseWind,
+    baseHumid,
+    baseUv,
+    sunrise,
+    sunset,
+    referenceDate,
+  } = opts;
+
+  const fallbackLabels = [
+    { day: 'Өнөөдөр', dateLabel: '—' },
+    { day: 'Маргааш', dateLabel: '—' },
+    { day: '+2 өдөр', dateLabel: '—' },
+    { day: '+3 өдөр', dateLabel: '—' },
+    { day: '+4 өдөр', dateLabel: '—' },
+    { day: '+5 өдөр', dateLabel: '—' },
+    { day: '+6 өдөр', dateLabel: '—' },
+  ];
+
+  const getLabel = (idx: number) =>
+    referenceDate ? getUbDayInfo(idx, referenceDate) : fallbackLabels[idx];
+
+  const rawItems = [
     {
-      day: 'Өнөөдөр',
-      dateLabel: '12/05',
-      aqi: baseAqi,
-      lowC: baseLow,
-      highC: baseHigh,
-      condition: 'Цэлмэг, хүйтэн',
-      theme: 'sunny',
-      windKmh: 14,
+      ...getLabel(0),
+      aqi: Math.round(baseAqi),
+      lowC: Math.round(baseLow),
+      highC: Math.round(baseHigh),
+      condition: baseCond,
+      theme: baseTheme,
+      windKmh: Math.round(baseWind),
       precipPct: 5,
-      humid: 42,
-      uv: '2 Бага',
-      sunrise: '07:42',
-      sunset: '17:04',
-      barWidthClass: 'w-4/5',
+      humid: Math.round(baseHumid),
+      uv: baseUv,
+      sunrise,
+      sunset,
       summary: 'Өглөө оройдоо утаа тогтож, үдээс хойш баруун хойд салхиар сийрнэ.',
     },
     {
-      day: 'Ням',
-      dateLabel: '12/06',
-      aqi: Math.max(25, baseAqi - 47),
-      lowC: baseLow - 2,
-      highC: baseHigh - 2,
+      ...getLabel(1),
+      aqi: Math.max(25, Math.round(baseAqi * 0.67)),
+      lowC: Math.round(baseLow - 2),
+      highC: Math.round(baseHigh - 2),
       condition: 'Үүлэрхэг, салхитай',
-      theme: 'cloudy',
-      windKmh: 19,
+      theme: 'cloudy' as WeatherThemeKey,
+      windKmh: Math.round(baseWind + 5),
       precipPct: 15,
-      humid: 49,
+      humid: Math.min(95, Math.round(baseHumid + 7)),
       uv: '1 Бага',
-      sunrise: '07:43',
-      sunset: '17:04',
-      barWidthClass: 'w-3/4',
+      sunrise,
+      sunset,
       summary: 'Салхины хурд нэмэгдэж агаарын бохирдол мэдэгдэхүйц буурна.',
     },
     {
-      day: 'Даваа',
-      dateLabel: '12/07',
+      ...getLabel(2),
       aqi: Math.max(22, Math.round(baseAqi * 0.34)),
-      lowC: baseLow - 3,
-      highC: baseHigh - 5,
+      lowC: Math.round(baseLow - 3),
+      highC: Math.round(baseHigh - 5),
       condition: 'Ялимгүй цас орно',
-      theme: 'snowy',
-      windKmh: 24,
+      theme: 'snowy' as WeatherThemeKey,
+      windKmh: Math.round(baseWind + 10),
       precipPct: 65,
-      humid: 72,
+      humid: Math.min(95, Math.round(baseHumid + 26)),
       uv: '1 Бага',
-      sunrise: '07:44',
-      sunset: '17:03',
-      barWidthClass: 'w-2/3',
+      sunrise,
+      sunset,
       summary: 'Хөнгөн цас болон цэвэр агаарын урсгал орж ирснээр агаар маш цэвэр болно.',
     },
     {
-      day: 'Мягмар',
-      dateLabel: '12/08',
-      aqi: Math.max(35, baseAqi - 14),
-      lowC: baseLow + 1,
-      highC: baseHigh + 1,
+      ...getLabel(3),
+      aqi: Math.max(35, Math.round(baseAqi * 0.9)),
+      lowC: Math.round(baseLow + 1),
+      highC: Math.round(baseHigh + 1),
       condition: 'Цэлмэг, нартай',
-      theme: 'sunny',
-      windKmh: 11,
+      theme: 'sunny' as WeatherThemeKey,
+      windKmh: Math.max(5, Math.round(baseWind - 3)),
       precipPct: 5,
-      humid: 44,
+      humid: Math.min(95, Math.round(baseHumid + 2)),
       uv: '2 Бага',
-      sunrise: '07:45',
-      sunset: '17:03',
-      barWidthClass: 'w-4/5',
+      sunrise,
+      sunset,
       summary: 'Тогтуун нартай өдөр. Өглөөдөө хөндийгөөр утаа хуримтлагдана.',
     },
     {
-      day: 'Лхагва',
-      dateLabel: '12/09',
-      aqi: Math.max(28, baseAqi - 58),
-      lowC: baseLow + 2,
-      highC: baseHigh + 2,
+      ...getLabel(4),
+      aqi: Math.max(28, Math.round(baseAqi * 0.59)),
+      lowC: Math.round(baseLow + 2),
+      highC: Math.round(baseHigh + 2),
       condition: 'Солигдмол үүлтэй',
-      theme: 'cloudy',
-      windKmh: 16,
+      theme: 'cloudy' as WeatherThemeKey,
+      windKmh: Math.round(baseWind + 2),
       precipPct: 10,
-      humid: 46,
+      humid: Math.min(95, Math.round(baseHumid + 4)),
       uv: '2 Бага',
-      sunrise: '07:46',
-      sunset: '17:03',
-      barWidthClass: 'w-4/5',
+      sunrise,
+      sunset,
       summary: 'Дулаарч, салхи тогтвортой үлээх тул агаар дунд зэрэг байна.',
     },
     {
-      day: 'Пүрэв',
-      dateLabel: '12/10',
-      aqi: Math.max(30, baseAqi - 25),
-      lowC: baseLow,
-      highC: baseHigh,
+      ...getLabel(5),
+      aqi: Math.max(30, Math.round(baseAqi * 0.82)),
+      lowC: Math.round(baseLow),
+      highC: Math.round(baseHigh),
       condition: 'Цэлмэг',
-      theme: 'sunny',
-      windKmh: 12,
+      theme: 'sunny' as WeatherThemeKey,
+      windKmh: Math.max(5, Math.round(baseWind - 2)),
       precipPct: 0,
-      humid: 40,
+      humid: Math.max(15, Math.round(baseHumid - 2)),
       uv: '2 Бага',
-      sunrise: '07:47',
-      sunset: '17:03',
-      barWidthClass: 'w-3/4',
+      sunrise,
+      sunset,
       summary: 'Шөнөдөө хүйтэрч, өдөртөө цэлмэг тогтуун байна.',
     },
     {
-      day: 'Баасан',
-      dateLabel: '12/11',
+      ...getLabel(6),
       aqi: Math.max(20, Math.round(baseAqi * 0.45)),
-      lowC: baseLow - 1,
-      highC: baseHigh - 2,
+      lowC: Math.round(baseLow - 1),
+      highC: Math.round(baseHigh - 2),
       condition: 'Цас, жихүүн салхи',
-      theme: 'snowy',
-      windKmh: 26,
+      theme: 'snowy' as WeatherThemeKey,
+      windKmh: Math.round(baseWind + 12),
       precipPct: 50,
-      humid: 68,
+      humid: Math.min(95, Math.round(baseHumid + 22)),
       uv: '1 Бага',
-      sunrise: '07:48',
-      sunset: '17:03',
-      barWidthClass: 'w-2/3',
+      sunrise,
+      sunset,
       summary: 'Үдээс хойш цас орж агаар цэвэршинэ.',
     },
   ];
+
+  const minAll = Math.min(...rawItems.map((i) => i.lowC));
+  const maxAll = Math.max(...rawItems.map((i) => i.highC));
+
+  return rawItems.map((item) => ({
+    ...item,
+    barWidthClass: computeTempBarClass(item.lowC, item.highC, minAll, maxAll),
+  }));
+}
+
+function buildWeekly(baseLow: number, baseHigh: number, baseAqi: number): DailyForecastItem[] {
+  return buildConsistentWeekly({
+    baseLow,
+    baseHigh,
+    baseAqi,
+    baseCond: 'Цэлмэг, хүйтэн',
+    baseTheme: 'sunny',
+    baseWind: 14,
+    baseHumid: 42,
+    baseUv: '2 Бага',
+    sunrise: '07:42',
+    sunset: '17:04',
+  });
 }
 
 export const CITIES: CityLocation[] = [
@@ -399,7 +677,7 @@ export const CITIES: CityLocation[] = [
     highC: -4,
     lowC: -16,
     cond: 'Цэлмэг, хүйтэн',
-    aqi: 142,
+    aqi: pm25ToUsAqi(54.2),
     pm25: 54.2,
     pm10: 82.0,
     no2: 28,
@@ -415,9 +693,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Гадаа удаан бүү гар · N95 маск зүү',
     mapX: 49,
     mapY: 46,
+    lat: 47.9188,
+    lon: 106.9176,
     elevationM: 1350,
-    hourly: buildHourly(-8, 142, 14, 'sunny'),
-    weekly: buildWeekly(-16, -4, 142),
+    hourly: buildHourly(-8, -16, -4, pm25ToUsAqi(54.2), 14, 42, 'Цэлмэг, хүйтэн', 'sunny'),
+    weekly: buildWeekly(-16, -4, pm25ToUsAqi(54.2)),
   },
   {
     id: 'bayankhoshuu',
@@ -431,7 +711,7 @@ export const CITIES: CityLocation[] = [
     highC: -6,
     lowC: -19,
     cond: 'Утаа ихтэй',
-    aqi: 198,
+    aqi: pm25ToUsAqi(136.4),
     pm25: 136.4,
     pm10: 178.0,
     no2: 46,
@@ -447,9 +727,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Гадаа биеийн хүчний ажил хийхгүй байх · HEPA шүүлтүүр ажиллуул',
     mapX: 28,
     mapY: 28,
+    lat: 47.958,
+    lon: 106.824,
     elevationM: 1410,
-    hourly: buildHourly(-10, 198, 7, 'cloudy'),
-    weekly: buildWeekly(-19, -6, 198),
+    hourly: buildHourly(-10, -19, -6, pm25ToUsAqi(136.4), 7, 51, 'Утаа ихтэй', 'cloudy'),
+    weekly: buildWeekly(-19, -6, pm25ToUsAqi(136.4)),
   },
   {
     id: 'zaisan',
@@ -463,7 +745,7 @@ export const CITIES: CityLocation[] = [
     highC: -5,
     lowC: -17,
     cond: 'Цэвэр агаар',
-    aqi: 64,
+    aqi: pm25ToUsAqi(18.2),
     pm25: 18.2,
     pm10: 31.4,
     no2: 14,
@@ -479,9 +761,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Агаарын чанар хэвийн. Гадаа алхах болон дасгал хийхэд тохиромжтой.',
     mapX: 53,
     mapY: 79,
+    lat: 47.882,
+    lon: 106.914,
     elevationM: 1445,
-    hourly: buildHourly(-9, 64, 16, 'sunny'),
-    weekly: buildWeekly(-17, -5, 64),
+    hourly: buildHourly(-9, -17, -5, pm25ToUsAqi(18.2), 16, 38, 'Цэвэр агаар', 'sunny'),
+    weekly: buildWeekly(-17, -5, pm25ToUsAqi(18.2)),
   },
   {
     id: 'tolgoit',
@@ -495,7 +779,7 @@ export const CITIES: CityLocation[] = [
     highC: -6,
     lowC: -20,
     cond: 'Бүрхэг, хүйтэн',
-    aqi: 174,
+    aqi: pm25ToUsAqi(98.6),
     pm25: 98.6,
     pm10: 141.2,
     no2: 39,
@@ -511,9 +795,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Амны хаалт зүүж, цонхыг богино хугацаанд онгойлгоно уу.',
     mapX: 16,
     mapY: 46,
+    lat: 47.926,
+    lon: 106.798,
     elevationM: 1320,
-    hourly: buildHourly(-11, 174, 9, 'cloudy'),
-    weekly: buildWeekly(-20, -6, 174),
+    hourly: buildHourly(-11, -20, -6, pm25ToUsAqi(98.6), 9, 48, 'Бүрхэг, хүйтэн', 'cloudy'),
+    weekly: buildWeekly(-20, -6, pm25ToUsAqi(98.6)),
   },
   {
     id: 'amgalan',
@@ -527,7 +813,7 @@ export const CITIES: CityLocation[] = [
     highC: -5,
     lowC: -18,
     cond: 'Сийрэг манан',
-    aqi: 158,
+    aqi: pm25ToUsAqi(68.4),
     pm25: 68.4,
     pm10: 102.0,
     no2: 33,
@@ -543,9 +829,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Мэдрэг бүлгийн хүмүүс гадуур удаан явахаас зайлсхийнэ үү.',
     mapX: 82,
     mapY: 49,
+    lat: 47.91,
+    lon: 106.985,
     elevationM: 1335,
-    hourly: buildHourly(-10, 158, 11, 'cloudy'),
-    weekly: buildWeekly(-18, -5, 158),
+    hourly: buildHourly(-10, -18, -5, pm25ToUsAqi(68.4), 11, 46, 'Сийрэг манан', 'cloudy'),
+    weekly: buildWeekly(-18, -5, pm25ToUsAqi(68.4)),
   },
   {
     id: 'yarmag',
@@ -559,7 +847,7 @@ export const CITIES: CityLocation[] = [
     highC: -4,
     lowC: -17,
     cond: 'Салхитай, цэлмэг',
-    aqi: 82,
+    aqi: pm25ToUsAqi(26.8),
     pm25: 26.8,
     pm10: 44.0,
     no2: 18,
@@ -575,9 +863,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Хөндийн салхины урсгал сайтай тул агаарын чанар харьцангуй цэвэр байна.',
     mapX: 29,
     mapY: 73,
+    lat: 47.885,
+    lon: 106.825,
     elevationM: 1305,
-    hourly: buildHourly(-9, 82, 20, 'sunny'),
-    weekly: buildWeekly(-17, -4, 82),
+    hourly: buildHourly(-9, -17, -4, pm25ToUsAqi(26.8), 20, 39, 'Салхитай, цэлмэг', 'sunny'),
+    weekly: buildWeekly(-17, -4, pm25ToUsAqi(26.8)),
   },
   {
     id: 'sharkhad',
@@ -591,7 +881,7 @@ export const CITIES: CityLocation[] = [
     highC: -6,
     lowC: -19,
     cond: 'Утаатай, хүйтэн',
-    aqi: 184,
+    aqi: pm25ToUsAqi(112.0),
     pm25: 112.0,
     pm10: 152.5,
     no2: 42,
@@ -607,9 +897,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Гадаа гарахдаа N95 шүүлтүүртэй маск заавал зүүгээрэй.',
     mapX: 74,
     mapY: 29,
+    lat: 47.922,
+    lon: 107.012,
     elevationM: 1380,
-    hourly: buildHourly(-11, 184, 8, 'cloudy'),
-    weekly: buildWeekly(-19, -6, 184),
+    hourly: buildHourly(-11, -19, -6, pm25ToUsAqi(112.0), 8, 50, 'Утаатай, хүйтэн', 'cloudy'),
+    weekly: buildWeekly(-19, -6, pm25ToUsAqi(112.0)),
   },
   {
     id: 'darkhan',
@@ -623,7 +915,7 @@ export const CITIES: CityLocation[] = [
     highC: -8,
     lowC: -21,
     cond: 'Бага зэргийн цас',
-    aqi: 52,
+    aqi: pm25ToUsAqi(12.6),
     pm25: 12.6,
     pm10: 25.0,
     no2: 12,
@@ -639,9 +931,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Агаарын чанар хэвийн бөгөөд гадаа ажиллахад тохиромжтой.',
     mapX: 40,
     mapY: 16,
+    lat: 49.4867,
+    lon: 105.9228,
     elevationM: 707,
-    hourly: buildHourly(-13, 52, 18, 'snowy'),
-    weekly: buildWeekly(-21, -8, 52),
+    hourly: buildHourly(-13, -21, -8, pm25ToUsAqi(12.6), 18, 64, 'Бага зэргийн цас', 'snowy'),
+    weekly: buildWeekly(-21, -8, pm25ToUsAqi(12.6)),
   },
   {
     id: 'erdenet',
@@ -655,7 +949,7 @@ export const CITIES: CityLocation[] = [
     highC: -7,
     lowC: -19,
     cond: 'Цэлмэг, сэрүүн',
-    aqi: 44,
+    aqi: pm25ToUsAqi(10.4),
     pm25: 10.4,
     pm10: 21.8,
     no2: 11,
@@ -671,9 +965,11 @@ export const CITIES: CityLocation[] = [
     advice: 'Агаар цэвэр байна. Гадаа спортоор хичээллэхэд таатай.',
     mapX: 18,
     mapY: 18,
+    lat: 49.0275,
+    lon: 104.0447,
     elevationM: 1280,
-    hourly: buildHourly(-12, 44, 15, 'sunny'),
-    weekly: buildWeekly(-19, -7, 44),
+    hourly: buildHourly(-12, -19, -7, pm25ToUsAqi(10.4), 15, 45, 'Цэлмэг, сэрүүн', 'sunny'),
+    weekly: buildWeekly(-19, -7, pm25ToUsAqi(10.4)),
   },
 ];
 
@@ -831,13 +1127,35 @@ export function getAqiMeta(aqi: number): {
       markerPercent,
     };
   }
+  if (aqi <= 200) {
+    return {
+      level: 'Муу',
+      shortStatus: 'Муу',
+      textClass: 'text-danger',
+      badgeBgClass: 'bg-danger',
+      badgeTextClass: 'text-on-danger',
+      dotClass: 'bg-danger',
+      markerPercent,
+    };
+  }
+  if (aqi <= 300) {
+    return {
+      level: 'Маш муу',
+      shortStatus: 'Маш муу',
+      textClass: 'text-purple-400',
+      badgeBgClass: 'bg-purple-600',
+      badgeTextClass: 'text-white',
+      dotClass: 'bg-purple-500',
+      markerPercent,
+    };
+  }
   return {
-    level: 'Эрүүл мэндэд муу',
-    shortStatus: 'Муу',
-    textClass: 'text-danger',
-    badgeBgClass: 'bg-danger',
-    badgeTextClass: 'text-on-danger',
-    dotClass: 'bg-danger',
+    level: 'Аюултай',
+    shortStatus: 'Аюултай',
+    textClass: 'text-rose-400',
+    badgeBgClass: 'bg-rose-900',
+    badgeTextClass: 'text-white',
+    dotClass: 'bg-rose-700',
     markerPercent,
   };
 }

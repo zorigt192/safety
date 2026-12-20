@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agaar-pwa-v1';
+const CACHE_NAME = 'agaar-pwa-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

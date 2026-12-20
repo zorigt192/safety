@@ -11,12 +11,18 @@ import React, {
 } from 'react';
 import { testConnection } from '@/firebase';
 import {
+  buildConsistentHourly,
+  buildConsistentWeekly,
   CITIES,
   CityLocation,
+  DailyForecastItem,
+  formatUbUpdatedMeta,
   GEAR_PRODUCTS,
   GearProduct,
+  HourlyPoint,
   NavSection,
   TempUnit,
+  usAqiToPm25,
   WEATHER_THEMES,
   WeatherThemeKey,
   WindUnit,
@@ -96,8 +102,15 @@ interface WeatherContextValue {
   updateCartQty: (productId: string, delta: number) => void;
   clearCart: () => void;
   lastUpdatedLabel: string;
+  updatedMeta: {
+    dateTimeLabel: string;
+    relativeLabel: string | null;
+    isStale: boolean;
+  };
   refreshTimestamp: () => void;
   airFeed: AirFeedState;
+  effectiveHourly: HourlyPoint[];
+  effectiveWeekly: DailyForecastItem[];
   effectiveSnapshot: {
     tempC: number;
     feelsLikeC: number;
@@ -108,11 +121,13 @@ interface WeatherContextValue {
     humid: number;
     aqi: number;
     pm25: number;
+    isPm25Estimated: boolean;
     pm10: number;
     no2: number;
     o3: number;
     uv: string;
     sunrise: string;
+    sunset: string;
     advice: string;
   };
 }
@@ -209,7 +224,7 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([
     { product: GEAR_PRODUCTS[1], quantity: 1 },
   ]);
-  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('18:30');
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('Ачаалж байна...');
   const [airFeed, setAirFeed] = useState<AirFeedState>({
     loading: true,
     configured: true,
@@ -268,12 +283,8 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
 
       const updatedIso = typeof data.updatedAt === 'string' ? data.updatedAt : '';
       if (updatedIso) {
-        const dt = new Date(updatedIso);
-        if (!Number.isNaN(dt.getTime())) {
-          const hh = String(dt.getHours()).padStart(2, '0');
-          const mm = String(dt.getMinutes()).padStart(2, '0');
-          setLastUpdatedLabel(`${hh}:${mm}`);
-        }
+        const meta = formatUbUpdatedMeta(updatedIso, false);
+        setLastUpdatedLabel(meta.dateTimeLabel);
       }
 
       const parsedWeather = parseWeatherSnapshot(data.weather);
@@ -442,12 +453,13 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
   const clearCart = () => setCart([]);
 
   const refreshTimestamp = () => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    setLastUpdatedLabel(`${hh}:${mm}`);
     void fetchAirFromServer();
   };
+
+  const updatedMeta = useMemo(
+    () => formatUbUpdatedMeta(airFeed.updatedAt, airFeed.loading),
+    [airFeed.updatedAt, airFeed.loading]
+  );
 
   const effectiveSnapshot = useMemo(() => {
     if (isThemeOverride) {
@@ -462,11 +474,13 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
         humid: preset.humid,
         aqi: preset.aqi,
         pm25: preset.pm25,
+        isPm25Estimated: false,
         pm10: preset.pm10,
         no2: preset.no2,
         o3: preset.o3,
         uv: preset.uv,
         sunrise: preset.sunrise,
+        sunset: activeCity.sunset,
         advice: preset.advice,
       };
     }
@@ -475,25 +489,70 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
     const hasLiveAqi = isUbLive && airFeed.avgAqi !== null && airFeed.avgAqi > 0;
     const liveCityAqi = hasLiveAqi ? (airFeed.avgAqi as number) : activeCity.aqi;
     const liveWeather = isUbLive ? airFeed.weather : null;
+    const tempC = liveWeather ? liveWeather.tempC : activeCity.tempC;
+    const highC = Math.max(tempC, liveWeather ? liveWeather.highC : activeCity.highC);
+    const lowC = Math.min(tempC, liveWeather ? liveWeather.lowC : activeCity.lowC);
 
     return {
-      tempC: liveWeather ? liveWeather.tempC : activeCity.tempC,
+      tempC,
       feelsLikeC: liveWeather ? liveWeather.feelsLikeC : activeCity.feelsLikeC,
-      highC: liveWeather ? liveWeather.highC : activeCity.highC,
-      lowC: liveWeather ? liveWeather.lowC : activeCity.lowC,
+      highC,
+      lowC,
       cond: liveWeather ? liveWeather.cond : activeCity.cond,
       windKmh: liveWeather ? liveWeather.windKmh : activeCity.windKmh,
       humid: liveWeather ? liveWeather.humid : activeCity.humid,
       aqi: liveCityAqi,
-      pm25: activeCity.pm25,
+      pm25: hasLiveAqi ? usAqiToPm25(liveCityAqi) : activeCity.pm25,
+      isPm25Estimated: hasLiveAqi,
       pm10: activeCity.pm10,
       no2: activeCity.no2,
       o3: activeCity.o3,
       uv: liveWeather ? liveWeather.uv : activeCity.uv,
       sunrise: liveWeather ? liveWeather.sunrise : activeCity.sunrise,
+      sunset: liveWeather ? liveWeather.sunset : activeCity.sunset,
       advice: hasLiveAqi ? getDynamicAqiAdvice(liveCityAqi) : activeCity.advice,
     };
   }, [activeCity, activeTheme, isThemeOverride, airFeed.avgAqi, airFeed.weather]);
+
+  const referenceDate = useMemo(() => {
+    if (!airFeed.updatedAt) return undefined;
+    const d = new Date(airFeed.updatedAt);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  }, [airFeed.updatedAt]);
+
+  const effectiveHourly = useMemo(
+    () =>
+      buildConsistentHourly({
+        baseTemp: effectiveSnapshot.tempC,
+        lowC: effectiveSnapshot.lowC,
+        highC: effectiveSnapshot.highC,
+        baseAqi: effectiveSnapshot.aqi,
+        baseWind: effectiveSnapshot.windKmh,
+        baseHumid: effectiveSnapshot.humid,
+        baseCond: effectiveSnapshot.cond,
+        theme: activeTheme,
+        referenceDate,
+      }),
+    [effectiveSnapshot, activeTheme, referenceDate]
+  );
+
+  const effectiveWeekly = useMemo(
+    () =>
+      buildConsistentWeekly({
+        baseLow: effectiveSnapshot.lowC,
+        baseHigh: effectiveSnapshot.highC,
+        baseAqi: effectiveSnapshot.aqi,
+        baseCond: effectiveSnapshot.cond,
+        baseTheme: activeTheme,
+        baseWind: effectiveSnapshot.windKmh,
+        baseHumid: effectiveSnapshot.humid,
+        baseUv: effectiveSnapshot.uv,
+        sunrise: effectiveSnapshot.sunrise,
+        sunset: effectiveSnapshot.sunset,
+        referenceDate,
+      }),
+    [effectiveSnapshot, activeTheme, referenceDate]
+  );
 
   return (
     <WeatherContext.Provider
@@ -523,8 +582,11 @@ export function WeatherProvider({ children }: { children: React.ReactNode }) {
         updateCartQty,
         clearCart,
         lastUpdatedLabel,
+        updatedMeta,
         refreshTimestamp,
         airFeed,
+        effectiveHourly,
+        effectiveWeekly,
         effectiveSnapshot,
       }}
     >

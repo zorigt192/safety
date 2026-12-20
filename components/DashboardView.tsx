@@ -1,18 +1,33 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Droplets, Sun, Sunrise, Wind } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
 import { WeatherIllustration } from '@/components/WeatherIllustration';
 import { PartnerAdCard } from '@/components/PartnerAdCard';
+import type { UbLeafletStation } from '@/components/UlaanbaatarLeafletMap';
 import {
   CITIES,
   formatTemp,
+  formatUbUpdatedMeta,
   formatWind,
   getAqiAdLevel,
   getAqiMeta,
   HourlyPoint,
 } from '@/lib/weather-data';
+
+const UlaanbaatarLeafletMap = dynamic(
+  () => import('@/components/UlaanbaatarLeafletMap'),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center bg-dark-surface text-[12px] text-dark-on-surface-variant">
+        Газрын зураг ачаалж байна...
+      </div>
+    ),
+  }
+);
 
 export function DashboardView() {
   const {
@@ -21,6 +36,8 @@ export function DashboardView() {
     activeTheme,
     isThemeOverride,
     effectiveSnapshot,
+    effectiveHourly,
+    effectiveWeekly,
     tempUnit,
     windUnit,
     setActiveNav,
@@ -29,6 +46,8 @@ export function DashboardView() {
 
   const [chartMode, setChartMode] = useState<'temp' | 'aqi'>('temp');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [selectedMapStationId, setSelectedMapStationId] = useState<string | null>(null);
+  const [mapFocusTrigger, setMapFocusTrigger] = useState<number>(0);
 
   const aqiMeta = getAqiMeta(effectiveSnapshot.aqi);
   const currentAdLevel =
@@ -36,9 +55,8 @@ export function DashboardView() {
       ? airFeed.level
       : getAqiAdLevel(effectiveSnapshot.aqi);
 
-  const chartPoints = useMemo(() => {
-    return activeCity.hourly.slice(0, 10);
-  }, [activeCity]);
+  // Use the full 24h series so chart curve and summary range always match
+  const chartPoints = effectiveHourly;
 
   const { minVal, maxVal, svgPath, areaPath, coords } = useMemo(() => {
     const values = chartPoints.map((p) => (chartMode === 'temp' ? p.tempC : p.aqi));
@@ -81,40 +99,56 @@ export function DashboardView() {
   const inspectedPoint: { x: number; y: number; point: HourlyPoint } | null =
     hoveredIndex !== null && coords[hoveredIndex] ? coords[hoveredIndex] : null;
 
-  const mapPins = useMemo(() => {
+  const leafletStations = useMemo<UbLeafletStation[]>(() => {
     if (airFeed.stations.length > 0) {
-      return airFeed.stations.slice(0, 8).map((s) => {
-        const x = Math.min(92, Math.max(8, ((s.lon - 106.7) / 0.4) * 100));
-        const y = Math.min(90, Math.max(10, ((48.0 - s.lat) / 0.2) * 100));
-        return {
-          id: String(s.uid),
+      return airFeed.stations
+        .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon))
+        .slice(0, 12)
+        .map((s) => ({
+          id: `waqi-${s.uid}`,
           name: s.name,
+          subtitle: 'WAQI шууд хэмжилт',
           aqi: s.aqi,
-          mapX: x,
-          mapY: y,
-          isLive: true,
-        };
-      });
+          level: s.level,
+          updatedAt: formatUbUpdatedMeta(s.time || airFeed.updatedAt, false).dateTimeLabel,
+          lat: s.lat,
+          lon: s.lon,
+          labelText: String(s.aqi),
+          isTempLayer: false,
+        }));
     }
-    const ids = ['bayankhoshuu', 'ulaanbaatar', 'zaisan', 'amgalan'];
-    return ids
+
+    const districtIds = [
+      'ulaanbaatar',
+      'bayankhoshuu',
+      'zaisan',
+      'tolgoit',
+      'amgalan',
+      'yarmag',
+      'sharkhad',
+    ];
+    return districtIds
       .map((id) => CITIES.find((c) => c.id === id))
       .filter((c): c is NonNullable<typeof c> => Boolean(c))
       .map((c) => ({
         id: c.id,
         name: c.name,
-        aqi: c.aqi,
-        mapX: c.mapX,
-        mapY: c.mapY,
-        isLive: false,
+        subtitle: c.districtNote,
+        aqi: c.id === activeCity.id ? effectiveSnapshot.aqi : c.aqi,
+        level: getAqiMeta(c.id === activeCity.id ? effectiveSnapshot.aqi : c.aqi).level,
+        updatedAt: formatUbUpdatedMeta(airFeed.updatedAt, false).dateTimeLabel,
+        lat: c.lat,
+        lon: c.lon,
+        labelText: String(c.id === activeCity.id ? effectiveSnapshot.aqi : c.aqi),
+        isTempLayer: false,
       }));
-  }, [airFeed.stations]);
+  }, [airFeed.stations, airFeed.updatedAt, activeCity.id, effectiveSnapshot.aqi]);
 
   const hourlyRangeSummary = useMemo(() => {
-    const temps = activeCity.hourly.map((h) => h.tempC);
-    const aqis = activeCity.hourly.map((h) => h.aqi);
+    const temps = chartPoints.map((h) => h.tempC);
+    const aqis = chartPoints.map((h) => h.aqi);
     return `${formatTemp(Math.min(...temps), tempUnit)} – ${formatTemp(Math.max(...temps), tempUnit)} · AQI ${Math.min(...aqis)}–${Math.max(...aqis)}`;
-  }, [activeCity, tempUnit]);
+  }, [chartPoints, tempUnit]);
 
   return (
     <div className="p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -143,7 +177,7 @@ export function DashboardView() {
                 </p>
                 <p className="font-body text-[14px] leading-[20px] text-on-primary/90 tabular-nums mt-0.5">
                   Мэдрэгдэх нь {formatTemp(effectiveSnapshot.feelsLikeC, tempUnit)} · Дээд:{' '}
-                  {formatTemp(effectiveSnapshot.highC, tempUnit)}  Доод:{' '}
+                  {formatTemp(effectiveSnapshot.highC, tempUnit)} · Доод:{' '}
                   {formatTemp(effectiveSnapshot.lowC, tempUnit)}
                 </p>
               </div>
@@ -198,10 +232,11 @@ export function DashboardView() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
-              <span className="font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                PM2.5
+              <span className="font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant block">
+                PM2.5{effectiveSnapshot.isPm25Estimated ? ' (тооцоолсон)' : ''}
               </span>
               <p className="font-title text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
+                {effectiveSnapshot.isPm25Estimated ? '~' : ''}
                 {effectiveSnapshot.pm25} мкг/м³
               </p>
             </div>
@@ -398,16 +433,16 @@ export function DashboardView() {
             </svg>
           </div>
 
-          <div className="flex items-center justify-between font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-            {[0, 2, 4, 7, 9].map((idx) => {
+          <div className="flex items-center justify-between gap-2 font-label text-[11.5px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums overflow-x-auto">
+            {[0, 3, 6, 9, 11].map((idx) => {
               const p = chartPoints[idx];
               if (!p) return null;
               return (
                 <button
-                  key={p.time}
+                  key={`${p.time}-${idx}`}
                   type="button"
                   onClick={() => setHoveredIndex(idx)}
-                  className={`transition-colors hover:text-light-on-surface dark:hover:text-dark-on-surface ${
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-light-on-surface dark:hover:text-dark-on-surface ${
                     hoveredIndex === idx ? 'text-primary dark:text-rainy-accent font-semibold' : ''
                   }`}
                 >
@@ -494,61 +529,29 @@ export function DashboardView() {
             </button>
           </div>
 
-          <div className="relative h-56 rounded-[14px] overflow-hidden bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant">
-            <svg
-              viewBox="0 0 320 220"
-              className="w-full h-full"
-              preserveAspectRatio="xMidYMid slice"
-              aria-label="Улаанбаатарын агаарын чанарын зураг"
-            >
-              <rect width="320" height="220" fill="#080F20" />
-              <path d="M-10 185 Q80 170 160 182 T330 175 L330 230 L-10 230 Z" fill="#102622" />
-              <path
-                d="M-10 155 C60 145, 130 162, 195 150 C255 138, 290 148, 330 140"
-                stroke="#1B4D89"
-                strokeWidth="8"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <g stroke="#293E66" strokeWidth="2" fill="none">
-                <path d="M10 105 L310 100" />
-                <path d="M10 124 L310 120" />
-                <path d="M158 25 L158 185" />
-                <path d="M90 65 L230 65 L230 120 L90 120 Z" />
-              </g>
-              <circle cx="90" cy="60" r="38" fill="#EF4444" fillOpacity="0.28" />
-              <circle cx="158" cy="100" r="42" fill="#F59E0B" fillOpacity="0.24" />
-              <circle cx="170" cy="175" r="30" fill="#22C55E" fillOpacity="0.24" />
-            </svg>
+          <div className="relative h-72 rounded-[14px] overflow-hidden bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant">
+            <UlaanbaatarLeafletMap
+              stations={leafletStations}
+              selectedId={selectedMapStationId ?? (airFeed.stations.length === 0 ? activeCity.id : null)}
+              focusTrigger={mapFocusTrigger}
+              variant="dark"
+              showLabels={true}
+              showLegend={true}
+              initialZoom={11}
+              onSelectStation={(id) => {
+                setSelectedMapStationId(id);
+                setMapFocusTrigger((prev) => prev + 1);
+                if (!id.startsWith('waqi-')) {
+                  selectCity(id);
+                }
+              }}
+            />
 
-            <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-dark-surface-container/90 text-dark-on-surface font-label text-[12px] leading-[16px] font-medium border border-dark-outline-variant">
-              {airFeed.stations.length > 0 ? 'WAQI · Шууд хэмжилт' : 'AQI · Шууд хэмжилт'}
+            <div className="pointer-events-none absolute top-2.5 right-2.5 z-[400] px-2.5 py-1 rounded-full bg-dark-surface-container/90 backdrop-blur-xs text-dark-on-surface font-label text-[11px] leading-[16px] font-medium border border-dark-outline-variant">
+              {airFeed.stations.length > 0
+                ? `WAQI · ${airFeed.stations.length} станц`
+                : 'Дүүргийн тооцоолсон AQI'}
             </div>
-
-            {mapPins.map((pin) => {
-              const pinMeta = getAqiMeta(pin.aqi);
-              const isSelected = !pin.isLive && activeCity.id === pin.id;
-              return (
-                <button
-                  key={`${pin.id}-${pin.name}`}
-                  type="button"
-                  onClick={() => {
-                    if (pin.isLive) {
-                      setActiveNav('radar');
-                    } else {
-                      selectCity(pin.id);
-                    }
-                  }}
-                  title={`${pin.name} · AQI ${pin.aqi}`}
-                  style={{ left: `${pin.mapX}%`, top: `${pin.mapY}%` }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full font-label text-[12px] leading-[16px] font-semibold tabular-nums transition-transform hover:scale-110 ${pinMeta.badgeBgClass} ${pinMeta.badgeTextClass} ${
-                    isSelected ? 'ring-2 ring-white shadow-lg scale-110' : ''
-                  }`}
-                >
-                  {pin.aqi}
-                </button>
-              );
-            })}
           </div>
         </section>
 
@@ -567,8 +570,8 @@ export function DashboardView() {
             </button>
           </div>
 
-          <div className="flex flex-col gap-3">
-            {activeCity.weekly.slice(0, 5).map((item, idx) => {
+          <div className="flex flex-col gap-2.5">
+            {effectiveWeekly.slice(0, 5).map((item, idx) => {
               const itemAqi = getAqiMeta(item.aqi);
               return (
                 <button

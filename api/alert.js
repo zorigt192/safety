@@ -1,5 +1,4 @@
 const crypto = require('crypto');
-const webpush = require('web-push');
 const {
   collection,
   deleteDoc,
@@ -197,7 +196,8 @@ module.exports = async function handler(req, res) {
         ? process.env.VAPID_SUBJECT.trim()
         : 'mailto:alerts@araap-ub.vercel.app';
 
-    webpush.setVapidDetails(subject, vapidPublic.trim(), vapidPrivate.trim());
+    const { sendNotification, setVapidDetails } = await import('web-push');
+    setVapidDetails(subject, vapidPublic.trim(), vapidPrivate.trim());
 
     const advice =
       ADVICE_BY_LEVEL[level] ||
@@ -232,7 +232,7 @@ module.exports = async function handler(req, res) {
       }
 
       try {
-        await webpush.sendNotification(
+        await sendNotification(
           {
             endpoint,
             keys: {

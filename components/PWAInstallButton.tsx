@@ -37,6 +37,7 @@ export function PWAInstallButton() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [installedViaEvent, setInstalledViaEvent] = useState(false);
+  const [isInstalling, setIsInstalling] = useState(false);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   const isStandalone = useSyncExternalStore(
@@ -59,9 +60,11 @@ export function PWAInstallButton() {
       !isDevPreviewHost &&
       'serviceWorker' in navigator
     ) {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-        // Ignore registration errors silently in unsupported contexts
-      });
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .catch(() => {
+          // Ignore registration errors silently in unsupported contexts
+        });
     }
 
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -99,12 +102,18 @@ export function PWAInstallButton() {
   }, [showIOSGuide]);
 
   const handleClick = async () => {
+    if (isInstalling) return;
     if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        setInstalledViaEvent(true);
+      setIsInstalling(true);
+      try {
+        await deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === 'accepted') {
+          setInstalledViaEvent(true);
+        }
+      } finally {
         setDeferredPrompt(null);
+        setIsInstalling(false);
       }
       return;
     }
@@ -127,7 +136,8 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={handleClick}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-on-primary font-label text-[12px] leading-[16px] font-medium hover:bg-primary/90 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        disabled={isInstalling}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-on-primary font-label text-[12px] leading-[16px] font-medium hover:bg-primary/90 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         Апп суулгах

@@ -7,10 +7,10 @@ import { WeatherIllustration } from '@/components/WeatherIllustration';
 import { formatTemp, formatWind, getAqiMeta } from '@/lib/weather-data';
 
 export function WeeklyView() {
-  const { activeCity, tempUnit, windUnit } = useWeather();
+  const { activeCity, effectiveWeekly, tempUnit, windUnit } = useWeather();
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
 
-  const weekly = activeCity.weekly;
+  const weekly = effectiveWeekly;
   const activeDay = weekly[selectedDayIdx] ?? weekly[0];
   const activeAqi = getAqiMeta(activeDay.aqi);
 

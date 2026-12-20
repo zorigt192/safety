@@ -31,17 +31,6 @@ interface MapStationItem extends UbLeafletStation {
   isLiveWaqi: boolean;
 }
 
-const FALLBACK_COORDS: Record<string, [number, number]> = {
-  ulaanbaatar: [47.9188, 106.9176],
-  bayankhoshuu: [47.958, 106.824],
-  zaisan: [47.882, 106.914],
-  tolgoit: [47.926, 106.798],
-  amgalan: [47.91, 106.985],
-  yarmag: [47.885, 106.825],
-  sharkhad: [47.922, 107.012],
-  darkhan: [49.4867, 105.9228],
-  erdenet: [49.0275, 104.0447],
-};
 
 function getBadgeHex(aqi: number): { bg: string; fg: string } {
   if (aqi <= 50) return { bg: '#00E400', fg: '#080F20' };
@@ -194,7 +183,8 @@ export function RadarView() {
     }
 
     return CITIES.map((c) => {
-      const [lat, lon] = FALLBACK_COORDS[c.id] ?? [47.92, 106.92];
+      const lat = c.lat;
+      const lon = c.lon;
       const labelText =
         layer === 'aqi'
           ? String(c.aqi)

@@ -9,11 +9,11 @@ import { formatTemp, formatWind, getAqiMeta } from '@/lib/weather-data';
 type MetricTab = 'temp' | 'aqi' | 'wind';
 
 export function HourlyView() {
-  const { activeCity, tempUnit, windUnit } = useWeather();
+  const { activeCity, effectiveHourly, tempUnit, windUnit } = useWeather();
   const [metricTab, setMetricTab] = useState<MetricTab>('temp');
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
 
-  const hourly = activeCity.hourly;
+  const hourly = effectiveHourly;
   const selectedHour = hourly[selectedIdx] ?? hourly[0];
   const selectedAqiMeta = getAqiMeta(selectedHour.aqi);
 

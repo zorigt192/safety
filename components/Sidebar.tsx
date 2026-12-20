@@ -38,6 +38,8 @@ export function Sidebar({
     savedCities,
     activeCity,
     selectCity,
+    effectiveSnapshot,
+    airFeed,
     tempUnit,
     cart,
   } = useWeather();
@@ -125,30 +127,37 @@ export function Sidebar({
       </div>
 
       {/* Saved Cities Quick List */}
-      <div className="flex flex-col gap-2 pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant">
-        <span className="font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tracking-wider">
+      <div className="flex flex-col gap-2.5 pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant min-w-0">
+        <span className="font-label text-[11px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tracking-wider uppercase px-1">
           ХАДГАЛСАН
         </span>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 min-w-0">
           {savedCities.map((city) => {
             const isSelected = activeCity.id === city.id;
-            const aqiMeta = getAqiMeta(city.aqi);
+            const isUbLive =
+              city.id === 'ulaanbaatar' &&
+              (airFeed.avgAqi !== null || airFeed.weather !== null);
+            const displayAqi = isUbLive && airFeed.avgAqi ? airFeed.avgAqi : city.id === activeCity.id ? effectiveSnapshot.aqi : city.aqi;
+            const displayTemp = isUbLive && airFeed.weather ? airFeed.weather.tempC : city.id === activeCity.id ? effectiveSnapshot.tempC : city.tempC;
+            const aqiMeta = getAqiMeta(displayAqi);
             return (
               <button
                 key={city.id}
                 type="button"
                 onClick={() => handleCityClick(city.id)}
-                className={`flex items-center justify-between text-left py-1.5 px-2 -mx-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`w-full min-w-0 flex items-center justify-between gap-2 text-left py-2 px-2.5 rounded-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   isSelected
                     ? 'text-light-on-surface dark:text-dark-on-surface bg-light-surface-container dark:bg-dark-surface-container'
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container/60'
                 }`}
               >
-                <span className="font-label text-[14px] leading-[18px] font-semibold truncate">
+                <span className="font-label text-[13px] leading-[18px] font-semibold truncate min-w-0 flex-1">
                   {city.name}
                 </span>
-                <span className={`font-label text-[12px] leading-[16px] font-medium tabular-nums shrink-0 ${aqiMeta.textClass}`}>
-                  AQI {city.aqi} · {formatTemp(city.tempC, tempUnit)}
+                <span
+                  className={`font-label text-[11.5px] leading-[16px] font-medium tabular-nums whitespace-nowrap shrink-0 ${aqiMeta.textClass}`}
+                >
+                  AQI {displayAqi} · {formatTemp(displayTemp, tempUnit)}
                 </span>
               </button>
             );
@@ -161,7 +170,7 @@ export function Sidebar({
   return (
     <>
       {/* Desktop Persistent Sidebar */}
-      <aside className="hidden lg:flex w-60 shrink-0 min-h-screen bg-light-surface dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant p-6 flex-col justify-between sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 bg-light-surface dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant p-5 flex-col justify-between sticky top-0 h-screen overflow-y-auto overflow-x-clip">
         {sidebarContent}
       </aside>
 
@@ -173,7 +182,7 @@ export function Sidebar({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-68 max-w-[85vw] h-full bg-light-surface dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant p-6 flex flex-col justify-between overflow-y-auto">
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-light-surface dark:bg-dark-surface-container-low border-r border-light-outline-variant dark:border-dark-outline-variant p-5 flex flex-col justify-between overflow-y-auto overflow-x-clip">
             {sidebarContent}
           </aside>
         </div>

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import webpush from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import {
   collection,
   deleteDoc,
@@ -210,7 +210,7 @@ async function handleAlert(req: NextRequest) {
         ? process.env.VAPID_SUBJECT.trim()
         : 'mailto:alerts@araap-ub.vercel.app';
 
-    webpush.setVapidDetails(subject, vapidPublic.trim(), vapidPrivate.trim());
+    setVapidDetails(subject, vapidPublic.trim(), vapidPrivate.trim());
 
     const advice =
       ADVICE_BY_LEVEL[level] ||
@@ -250,7 +250,7 @@ async function handleAlert(req: NextRequest) {
         }
 
         try {
-          await webpush.sendNotification(
+          await sendNotification(
             {
               endpoint,
               keys: {
