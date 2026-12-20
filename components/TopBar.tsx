@@ -98,9 +98,9 @@ export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
       </div>
 
       {/* Right: Search, 6-Theme Switcher & Actions */}
-      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
         {/* Search Input with Live Dropdown */}
-        <div className="relative w-48 sm:w-56">
+        <div className="relative w-full sm:w-56 min-w-0">
           <Search className="w-4 h-4 text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={inputRef}

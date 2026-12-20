@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Droplets, Sun, Sunrise, Wind } from 'lucide-react';
+import { Droplets, Info, Sun, Sunrise, Wind } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
 import { WeatherIllustration } from '@/components/WeatherIllustration';
 import { PartnerAdCard } from '@/components/PartnerAdCard';
@@ -29,6 +29,15 @@ const UlaanbaatarLeafletMap = dynamic(
   }
 );
 
+const AQI_GUIDE_ROWS = [
+  { range: '0–50', label: 'Сайн', tip: 'Цэвэр, гадаа чөлөөтэй', color: '#00E400', min: 0, max: 50 },
+  { range: '51–100', label: 'Дунд', tip: 'Хэвийн', color: '#FFDE33', min: 51, max: 100 },
+  { range: '101–150', label: 'Бохирдолтой', tip: 'Хүүхэд, ахмад хүн болгоомжил', color: '#FF7E00', min: 101, max: 150 },
+  { range: '151–200', label: 'Муу', tip: 'Гарахдаа KN95 маск зүү', color: '#FF0000', min: 151, max: 200 },
+  { range: '201–300', label: 'Маш муу', tip: 'N95 маск зүү, цонхоо хаа', color: '#8F3F97', min: 201, max: 300 },
+  { range: '301+', label: 'Аюултай', tip: 'Гэртээ бай, гадаа бүү гар', color: '#7E0023', min: 301, max: Infinity },
+];
+
 export function DashboardView() {
   const {
     activeCity,
@@ -48,6 +57,7 @@ export function DashboardView() {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [selectedMapStationId, setSelectedMapStationId] = useState<string | null>(null);
   const [mapFocusTrigger, setMapFocusTrigger] = useState<number>(0);
+  const [showAqiGuide, setShowAqiGuide] = useState<boolean>(false);
 
   const aqiMeta = getAqiMeta(effectiveSnapshot.aqi);
   const currentAdLevel =
@@ -157,26 +167,26 @@ export function DashboardView() {
         {/* Large Current Weather & AQI Hero Card */}
         <section
           data-theme={activeTheme}
-          className="atmosphere-card rounded-[24px] p-6 sm:p-8 text-on-primary flex items-center justify-between gap-6 sm:gap-8"
+          className="atmosphere-card rounded-[24px] p-5 sm:p-8 text-on-primary flex items-center justify-between gap-4 sm:gap-8"
         >
           <div className="flex flex-col gap-2.5 min-w-0">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-dark-background/40 border border-on-primary/20 self-start">
-              <span className={`w-2 h-2 rounded-full ${aqiMeta.dotClass}`} />
-              <span className="font-label text-[12px] leading-[16px] font-medium text-on-primary tabular-nums">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-dark-background/40 border border-on-primary/20 self-start max-w-full">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${aqiMeta.dotClass}`} />
+              <span className="font-label text-[12px] leading-[16px] font-medium text-on-primary tabular-nums truncate">
                 AQI {effectiveSnapshot.aqi} · {aqiMeta.shortStatus}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-6">
               <span className="hero-temp text-on-primary tabular-nums">
                 {formatTemp(effectiveSnapshot.tempC, tempUnit)}
               </span>
               <div className="min-w-0">
-                <p className="font-headline text-[20px] leading-[26px] font-semibold text-on-primary">
+                <p className="font-headline text-[19px] sm:text-[20px] leading-[26px] font-semibold text-on-primary">
                   {effectiveSnapshot.cond}
                 </p>
-                <p className="font-body text-[14px] leading-[20px] text-on-primary/90 tabular-nums mt-0.5">
-                  Мэдрэгдэх нь {formatTemp(effectiveSnapshot.feelsLikeC, tempUnit)} · Дээд:{' '}
+                <p className="font-body text-[13px] sm:text-[14px] leading-[20px] text-on-primary/90 tabular-nums mt-0.5">
+                  Мэдрэгдэх {formatTemp(effectiveSnapshot.feelsLikeC, tempUnit)} · Дээд:{' '}
                   {formatTemp(effectiveSnapshot.highC, tempUnit)} · Доод:{' '}
                   {formatTemp(effectiveSnapshot.lowC, tempUnit)}
                 </p>
@@ -184,56 +194,108 @@ export function DashboardView() {
             </div>
           </div>
 
-          <div className="w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center shrink-0">
-            <WeatherIllustration theme={activeTheme} className="w-20 h-20" />
+          <div className="w-16 h-16 sm:w-24 sm:h-24 flex items-center justify-center shrink-0">
+            <WeatherIllustration theme={activeTheme} className="w-16 h-16 sm:w-20 sm:h-20" />
           </div>
         </section>
 
         {/* Air Quality Breakdown Card */}
-        <section className="rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <Wind className={`w-5 h-5 shrink-0 ${aqiMeta.textClass}`} />
+        <section className="rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-5 sm:p-6 flex flex-col gap-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <Wind className={`w-5 h-5 mt-0.5 shrink-0 ${aqiMeta.textClass}`} />
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <h2 className="font-title text-[18px] leading-[24px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                    Агаарын чанар (AQI)
+                    Агаарын чанар
                   </h2>
-                  {airFeed.source && (
+                  {airFeed.stations.length > 0 && (
                     <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                      · {airFeed.stations.length} станц (
-                      {airFeed.source === 'cache' ? '10 мин кэш' : 'WAQI шууд'})
+                      · {airFeed.stations.length} станц
                     </span>
                   )}
                 </div>
-                <p className="font-body text-[14px] leading-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  {effectiveSnapshot.advice}
+                <p className="font-body text-[14px] leading-[20px] text-light-on-surface dark:text-dark-on-surface mt-1">
+                  {aqiMeta.simpleSummary}
                 </p>
               </div>
             </div>
 
             <div className="text-right shrink-0">
-              <span className={`font-display text-[30px] leading-[34px] font-bold tabular-nums ${aqiMeta.textClass}`}>
+              <span className={`font-display text-[32px] leading-[36px] font-bold tabular-nums ${aqiMeta.textClass}`}>
                 {effectiveSnapshot.aqi}
               </span>
-              <p className={`font-label text-[12px] leading-[16px] font-medium ${aqiMeta.textClass}`}>
-                {aqiMeta.level}
+              <p className={`font-label text-[12px] leading-[16px] font-semibold ${aqiMeta.textClass}`}>
+                {aqiMeta.shortStatus} · {aqiMeta.rangeLabel}
               </p>
             </div>
           </div>
 
-          <div className="relative py-1">
-            <div className="h-2.5 w-full rounded-full aqi-scale-bar" />
-            <div
-              className="absolute top-0.5 w-4 h-4 -ml-2 rounded-full bg-dark-on-surface border-2 border-dark-background transition-all duration-300"
-              style={{ left: `${aqiMeta.markerPercent}%` }}
-            />
+          <div className="flex flex-col gap-1.5">
+            <div className="relative py-1">
+              <div className="h-2.5 w-full rounded-full aqi-scale-bar" />
+              <div
+                className="absolute top-0.5 w-4 h-4 -ml-2 rounded-full bg-dark-on-surface border-2 border-dark-background transition-all duration-300"
+                style={{ left: `${aqiMeta.markerPercent}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+              <span>0 Сайн</span>
+              <span>100 Дунд</span>
+              <span>150 Муу</span>
+              <span>300+ Аюултай</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAqiGuide((prev) => !prev)}
+              aria-expanded={showAqiGuide}
+              className="mt-1 inline-flex items-center gap-1.5 self-start text-[12px] font-medium text-primary dark:text-rainy-accent hover:underline"
+            >
+              <Info className="w-3.5 h-3.5 shrink-0" />
+              <span>{showAqiGuide ? 'AQI тайлбар нуух' : 'AQI гэж юу вэ?'}</span>
+            </button>
+
+            {showAqiGuide && (
+              <div className="mt-1 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 p-3.5 flex flex-col gap-2.5">
+                <p className="text-[12.5px] leading-[18px] text-light-on-surface dark:text-dark-on-surface">
+                  <strong>AQI</strong> нь агаар хэр цэвэр эсвэл бохир байгааг нэг тоогоор харуулдаг. Тоо бага бол цэвэр, их бол бохир.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {AQI_GUIDE_ROWS.map((row) => {
+                    const isCurrent =
+                      effectiveSnapshot.aqi >= row.min && effectiveSnapshot.aqi <= row.max;
+                    return (
+                      <div
+                        key={row.range}
+                        className={`flex items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[12px] ${
+                          isCurrent
+                            ? 'bg-primary/15 border border-primary/40 text-light-on-surface dark:text-dark-on-surface font-semibold'
+                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: row.color }}
+                        />
+                        <span className="tabular-nums whitespace-nowrap font-semibold text-light-on-surface dark:text-dark-on-surface">
+                          {row.range}
+                        </span>
+                        <span className="truncate">
+                          {row.label} — {row.tip}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
               <span className="font-label text-[12px] leading-[16px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant block">
-                PM2.5{effectiveSnapshot.isPm25Estimated ? ' (тооцоолсон)' : ''}
+                PM2.5
               </span>
               <p className="font-title text-[16px] leading-[22px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
                 {effectiveSnapshot.isPm25Estimated ? '~' : ''}
@@ -578,7 +640,7 @@ export function DashboardView() {
                   key={item.day}
                   type="button"
                   onClick={() => setActiveNav('weekly')}
-                  className="flex items-center justify-between gap-2 text-left hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container-high/50 rounded-lg px-1.5 py-1 -mx-1.5 transition-colors"
+                  className="flex items-center justify-between gap-2 text-left hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container-high/50 rounded-lg px-1.5 py-1 transition-colors"
                 >
                   <span
                     className={`w-20 text-[14px] leading-[18px] ${

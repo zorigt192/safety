@@ -1087,6 +1087,8 @@ export function formatPriceMnt(amount: number): string {
 export function getAqiMeta(aqi: number): {
   level: string;
   shortStatus: string;
+  rangeLabel: string;
+  simpleSummary: string;
   textClass: string;
   badgeBgClass: string;
   badgeTextClass: string;
@@ -1098,6 +1100,8 @@ export function getAqiMeta(aqi: number): {
     return {
       level: 'Сайн',
       shortStatus: 'Цэвэр',
+      rangeLabel: '0–50',
+      simpleSummary: 'Цэвэр агаар — гадаа чөлөөтэй, цонхоо нээж болно.',
       textClass: 'text-success',
       badgeBgClass: 'bg-success',
       badgeTextClass: 'text-on-success',
@@ -1109,6 +1113,8 @@ export function getAqiMeta(aqi: number): {
     return {
       level: 'Дунд зэрэг',
       shortStatus: 'Хэвийн',
+      rangeLabel: '51–100',
+      simpleSummary: 'Хэвийн — ихэнх хүнд аюулгүй.',
       textClass: 'text-rainy-accent',
       badgeBgClass: 'bg-rainy-accent',
       badgeTextClass: 'text-on-success',
@@ -1120,6 +1126,8 @@ export function getAqiMeta(aqi: number): {
     return {
       level: 'Мэдрэг бүлэгт муу',
       shortStatus: 'Бохирдолтой',
+      rangeLabel: '101–150',
+      simpleSummary: 'Хүүхэд, ахмад хүн гадаа бүү удаа.',
       textClass: 'text-warning',
       badgeBgClass: 'bg-warning',
       badgeTextClass: 'text-on-warning',
@@ -1131,6 +1139,8 @@ export function getAqiMeta(aqi: number): {
     return {
       level: 'Муу',
       shortStatus: 'Муу',
+      rangeLabel: '151–200',
+      simpleSummary: 'Гарахдаа KN95 маск зүү.',
       textClass: 'text-danger',
       badgeBgClass: 'bg-danger',
       badgeTextClass: 'text-on-danger',
@@ -1142,6 +1152,8 @@ export function getAqiMeta(aqi: number): {
     return {
       level: 'Маш муу',
       shortStatus: 'Маш муу',
+      rangeLabel: '201–300',
+      simpleSummary: 'N95 маск зүү, цонхоо хаа.',
       textClass: 'text-purple-400',
       badgeBgClass: 'bg-purple-600',
       badgeTextClass: 'text-white',
@@ -1152,6 +1164,8 @@ export function getAqiMeta(aqi: number): {
   return {
     level: 'Аюултай',
     shortStatus: 'Аюултай',
+    rangeLabel: '301+',
+    simpleSummary: 'Гэртээ бай, гадаа бүү гар.',
     textClass: 'text-rose-400',
     badgeBgClass: 'bg-rose-900',
     badgeTextClass: 'text-white',

@@ -49,11 +49,13 @@ export const metadata: Metadata = {
     title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
     description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',
     type: 'website',
+    images: [{ url: '/icon-512.png', width: 512, height: 512, alt: 'ARAAP UB' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'ARAAP UB — Агаарын чанар ба цаг агаарын самбар',
     description: 'Улаанбаатар хотын агаарын чанар ба цаг агаарын ухаалаг хяналтын самбар.',
+    images: ['/icon-512.png'],
   },
 };
 
