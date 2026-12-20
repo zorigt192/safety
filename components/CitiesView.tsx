@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Bookmark, Check, Search, Wind } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
 import { WeatherIllustration } from '@/components/WeatherIllustration';
+import { MongoliaWeatherPanel } from '@/components/MongoliaWeatherPanel';
 import { CITIES, formatTemp, formatWind, getAqiMeta } from '@/lib/weather-data';
 
 type CityFilter = 'all' | 'saved' | 'district' | 'city';
@@ -195,6 +196,8 @@ export function CitiesView() {
           })}
         </div>
       )}
+
+      <MongoliaWeatherPanel />
     </div>
   );
 }

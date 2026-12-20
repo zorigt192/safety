@@ -48,9 +48,15 @@ export default function nextConfig(phase: string): NextConfig {
     },
     experimental: {
       optimizePackageImports: ['lucide-react', 'motion'],
+      webpackMemoryOptimizations: true,
+      cpus: 1,
+      staticGenerationMaxConcurrency: 1,
     },
-    transpilePackages: ['motion'],
     webpack: (config, {dev}) => {
+      // Avoid writing ~275MB of webpack build cache into tmpfs/container RAM during prod builds.
+      if (!dev) {
+        config.cache = false;
+      }
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       if (dev && process.env.DISABLE_HMR === 'true') {
