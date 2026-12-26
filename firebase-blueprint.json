@@ -191,14 +191,22 @@
       "properties": {
         "endpoint": {
           "type": "string",
-          "maxLength": 2000,
-          "minLength": 10,
-          "pattern": "^https://.+",
-          "description": "Push service endpoint URL."
+          "maxLength": 999,
+          "minLength": 1,
+          "pattern": "^https://(fcm\\.googleapis\\.com|web\\.push\\.apple\\.com|updates\\.push\\.services\\.mozilla\\.com|[a-zA-Z0-9-]+\\.notify\\.windows\\.com)/.+",
+          "description": "Push service endpoint URL restricted to supported browser push hosts."
         },
-        "keys": {
-          "type": "object",
-          "description": "Encryption keys (p256dh, auth) for Web Push delivery."
+        "p256dh": {
+          "type": "string",
+          "maxLength": 199,
+          "minLength": 1,
+          "description": "Base64url-encoded P-256 public key for Web Push encryption."
+        },
+        "auth": {
+          "type": "string",
+          "maxLength": 99,
+          "minLength": 1,
+          "description": "Base64url-encoded authentication secret for Web Push encryption."
         },
         "createdAt": {
           "type": "string",
@@ -206,7 +214,7 @@
           "description": "Server timestamp when subscription was created."
         }
       },
-      "required": ["endpoint", "keys", "createdAt"]
+      "required": ["endpoint", "p256dh", "auth", "createdAt"]
     },
     "AlertState": {
       "title": "AlertState",

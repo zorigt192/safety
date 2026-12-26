@@ -2,10 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore/lite';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore/lite';
 import { serverDb as db, handleFirestoreError, OperationType } from '@/firebase';
-
-const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -101,29 +99,39 @@ export function PushNotifyButton() {
     }
 
     if (isIOSDevice() && !isStandaloneMode()) {
-      setNotice('Эхлээд апп-аа нүүрэндээ нэм');
+      setNotice('Эхлээд апп-аа нүүрэндээ нэмээрэй');
       return;
     }
 
     setBusy(true);
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
+      let reg = await navigator.serviceWorker.getRegistration('/');
+      if (!reg) {
+        reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      }
+      reg = await navigator.serviceWorker.ready;
 
+      const existing = await reg.pushManager.getSubscription();
       if (existing) {
-        const subId = await sha256Hex(existing.endpoint);
         await existing.unsubscribe();
-        try {
-          await deleteDoc(doc(db, 'pushSubs', subId));
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `pushSubs/${subId}`);
-        }
         setSubscribed(false);
         return;
       }
 
-      if (!VAPID_PUBLIC_KEY.trim()) {
-        setNotice('VAPID public key тохируулаагүй байна.');
+      const keyRes = await fetch('/api/push-key', { cache: 'no-store' });
+      if (!keyRes.ok) {
+        setNotice(
+          keyRes.status === 503
+            ? 'Мэдэгдлийн түлхүүр (VAPID) тохируулаагүй байна.'
+            : 'Мэдэгдлийн түлхүүр авч чадсангүй. Дахин оролдоно уу.'
+        );
+        return;
+      }
+      const keyData = (await keyRes.json()) as { publicKey?: string };
+      const publicKey =
+        typeof keyData.publicKey === 'string' ? keyData.publicKey.trim() : '';
+      if (!publicKey) {
+        setNotice('Мэдэгдлийн түлхүүр (VAPID) тохируулаагүй байна.');
         return;
       }
 
@@ -135,7 +143,7 @@ export function PushNotifyButton() {
 
       const subscription = await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY.trim()),
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
       });
 
       const subJson = subscription.toJSON();
@@ -148,15 +156,18 @@ export function PushNotifyButton() {
       }
 
       const subId = await sha256Hex(endpoint);
+      const subRef = doc(db, 'pushSubs', subId);
+
       try {
-        await setDoc(doc(db, 'pushSubs', subId), {
-          endpoint,
-          keys: {
+        const existingSnap = await getDoc(subRef);
+        if (!existingSnap.exists()) {
+          await setDoc(subRef, {
+            endpoint,
             p256dh,
             auth,
-          },
-          createdAt: serverTimestamp(),
-        });
+            createdAt: serverTimestamp(),
+          });
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `pushSubs/${subId}`);
       }

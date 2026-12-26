@@ -132,14 +132,12 @@ service cloud.firestore {
     }
 
     function isValidPushSub(data) {
-      return data.keys().hasAll(['endpoint', 'keys', 'createdAt'])
-        && data.keys().hasOnly(['endpoint', 'keys', 'createdAt'])
-        && data.endpoint is string && data.endpoint.size() >= 10 && data.endpoint.size() <= 2000 && data.endpoint.matches('^https://.+')
-        && data.keys is map
-        && data.keys.keys().hasAll(['p256dh', 'auth'])
-        && data.keys.keys().hasOnly(['p256dh', 'auth'])
-        && data.keys.p256dh is string && data.keys.p256dh.size() >= 10 && data.keys.p256dh.size() <= 512
-        && data.keys.auth is string && data.keys.auth.size() >= 8 && data.keys.auth.size() <= 256
+      return data.keys().hasAll(['endpoint', 'p256dh', 'auth', 'createdAt'])
+        && data.keys().hasOnly(['endpoint', 'p256dh', 'auth', 'createdAt'])
+        && data.endpoint is string && data.endpoint.size() >= 1 && data.endpoint.size() < 1000
+        && data.endpoint.matches('^https://(fcm\\.googleapis\\.com|web\\.push\\.apple\\.com|updates\\.push\\.services\\.mozilla\\.com|[a-zA-Z0-9-]+\\.notify\\.windows\\.com)/.+')
+        && data.p256dh is string && data.p256dh.size() >= 1 && data.p256dh.size() < 200
+        && data.auth is string && data.auth.size() >= 1 && data.auth.size() < 100
         && data.createdAt is timestamp;
     }
 
@@ -227,13 +225,11 @@ service cloud.firestore {
     }
 
     match /pushSubs/{subId} {
-      allow get: if isValidId(subId);
-      allow list: if true;
+      allow read: if true;
       allow create: if isValidId(subId)
         && isValidPushSub(incoming())
         && incoming().createdAt == request.time;
-      allow update: if false;
-      allow delete: if isValidId(subId);
+      allow update, delete: if false;
     }
 
     match /alerts/{docId} {
