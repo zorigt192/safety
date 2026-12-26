@@ -61,7 +61,21 @@ export function PWAInstallButton() {
       'serviceWorker' in navigator
     ) {
       navigator.serviceWorker
-        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .getRegistration('/')
+        .then((existing) => {
+          const scriptUrl =
+            existing?.active?.scriptURL ||
+            existing?.installing?.scriptURL ||
+            existing?.waiting?.scriptURL ||
+            '';
+          if (existing && scriptUrl.endsWith('/sw.js')) {
+            return existing;
+          }
+          return navigator.serviceWorker.register('/sw.js', {
+            scope: '/',
+            updateViaCache: 'none',
+          });
+        })
         .catch(() => {
           // Ignore registration errors silently in unsupported contexts
         });

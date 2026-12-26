@@ -74,6 +74,23 @@ const EXACT_PUSH_HOSTS = new Set([
   'web.push.apple.com',
 ]);
 
+export function isValidVapidPublicKey(raw: string | null | undefined): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || !/^[A-Za-z0-9\-_]+={0,2}$/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const padding = '='.repeat((4 - (trimmed.length % 4)) % 4);
+    const base64 = (trimmed + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = Buffer.from(base64, 'base64');
+    // Standard VAPID P-256 uncompressed public key is 65 bytes starting with 0x04
+    return decoded.length === 65 && decoded[0] === 0x04;
+  } catch {
+    return false;
+  }
+}
+
 export function getPublicVapidKey(): string | null {
   const key = (
     process.env.VAPID_PUBLIC_KEY ||
@@ -83,6 +100,42 @@ export function getPublicVapidKey(): string | null {
   return key || null;
 }
 
+export function getVapidDiagnostics(): {
+  hasPublicKey: boolean;
+  publicKeyValid: boolean;
+  hasPrivateKey: boolean;
+  hasValidSubject: boolean;
+  vapidConfigured: boolean;
+  subject: string;
+  missingEnv: string[];
+} {
+  const publicKey = getPublicVapidKey();
+  const hasPublicKey = Boolean(publicKey);
+  const publicKeyValid = hasPublicKey && isValidVapidPublicKey(publicKey);
+  const hasPrivateKey = Boolean((process.env.VAPID_PRIVATE_KEY || '').trim());
+  const rawSubject = (process.env.VAPID_SUBJECT || '').trim();
+  const hasValidSubject =
+    rawSubject.startsWith('mailto:') || rawSubject.startsWith('https://');
+  const subject = hasValidSubject
+    ? rawSubject
+    : 'mailto:alerts@araap-ub.vercel.app';
+
+  const missingEnv: string[] = [];
+  if (!hasPublicKey) missingEnv.push('VAPID_PUBLIC_KEY');
+  if (!hasPrivateKey) missingEnv.push('VAPID_PRIVATE_KEY');
+  if (!rawSubject) missingEnv.push('VAPID_SUBJECT');
+
+  return {
+    hasPublicKey,
+    publicKeyValid,
+    hasPrivateKey,
+    hasValidSubject,
+    vapidConfigured: publicKeyValid && hasPrivateKey,
+    subject,
+    missingEnv,
+  };
+}
+
 export function getVapidConfig(): {
   publicKey: string;
   privateKey: string;
@@ -90,7 +143,7 @@ export function getVapidConfig(): {
 } | null {
   const publicKey = getPublicVapidKey();
   const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  if (!publicKey || !privateKey) {
+  if (!publicKey || !isValidVapidPublicKey(publicKey) || !privateKey) {
     return null;
   }
 

@@ -156,11 +156,25 @@ async function handleSelfTest(req: NextRequest, body: SendRequestBody) {
   }
 
   if (result.sent === 0) {
+    const code = result.lastStatusCode;
+    let errorMessage =
+      'Туршилтын мэдэгдэл хүргэж чадсангүй. Хөтчийн зөвшөөрөл болон VAPID түлхүүрээ шалгана уу.';
+    if (code === 401 || code === 403) {
+      errorMessage =
+        'Push сервер VAPID түлхүүрийг зөвшөөрсөнгүй (401/403). VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT хос таарч байгаа эсэхийг шалгаад дахин бүртгүүлнэ үү.';
+    } else if (code === 400) {
+      errorMessage =
+        'Push хүсэлтийн бүтэц буруу байна (400). Мэдэгдлийг унтраагаад дахин идэвхжүүлнэ үү.';
+    } else if (code === 429) {
+      errorMessage =
+        'Push үйлчилгээ түр хязгаарласан байна (429). Түр хүлээгээд дахин оролдоно уу.';
+    }
     return NextResponse.json(
       {
         ok: false,
         sent: 0,
-        error: 'Туршилтын мэдэгдэл хүргэж чадсангүй. Хөтчийн зөвшөөрлөө шалгана уу.',
+        statusCode: code,
+        error: errorMessage,
       },
       { status: 502 }
     );

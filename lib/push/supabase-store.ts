@@ -51,6 +51,20 @@ async function supabaseRequest<T>(
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     console.error('Supabase REST error:', res.status, errText.slice(0, 200));
+    if (res.status === 401 || res.status === 403) {
+      throw new PushError(
+        'Supabase баталгаажуулалт амжилтгүй боллоо. SUPABASE_SERVICE_ROLE_KEY-ээ шалгана уу.',
+        502,
+        'SUPABASE_AUTH_FAILED'
+      );
+    }
+    if (res.status === 404 || errText.includes('PGRST205')) {
+      throw new PushError(
+        'Supabase дахь push_subscriptions хүснэгт олдсонгүй. SQL migration-ээ ажиллуулна уу.',
+        502,
+        'SUPABASE_TABLE_MISSING'
+      );
+    }
     throw new PushError(
       'Өгөгдлийн сантай холбогдох үед алдаа гарлаа.',
       502,

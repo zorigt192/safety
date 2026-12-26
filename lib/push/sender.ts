@@ -1,4 +1,4 @@
-import { sendNotification, setVapidDetails } from 'web-push';
+import { sendNotification } from 'web-push';
 import {
   PushError,
   PushPayload,
@@ -11,26 +11,16 @@ export interface SendBatchResult {
   sent: number;
   removed: number;
   failed: number;
+  lastStatusCode: number | null;
 }
 
 const BATCH_SIZE = 10;
 
-function configureVapid() {
-  const vapid = getVapidConfig();
-  if (!vapid) {
-    throw new PushError(
-      'VAPID түлхүүрүүд тохируулаагүй байна. VAPID_PUBLIC_KEY болон VAPID_PRIVATE_KEY нэмнэ үү.',
-      503,
-      'VAPID_NOT_CONFIGURED'
-    );
-  }
-  setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
-}
-
 async function deliverToOne(
   sub: StoredSubscription,
-  payloadJson: string
-): Promise<'sent' | 'removed' | 'failed'> {
+  payloadJson: string,
+  vapidDetails: { subject: string; publicKey: string; privateKey: string }
+): Promise<{ outcome: 'sent' | 'removed' | 'failed'; statusCode: number | null }> {
   try {
     await sendNotification(
       {
@@ -41,21 +31,21 @@ async function deliverToOne(
         },
       },
       payloadJson,
-      { TTL: 3600 }
+      { TTL: 3600, vapidDetails }
     );
-    return 'sent';
+    return { outcome: 'sent', statusCode: 201 };
   } catch (err) {
     const statusCode =
       err && typeof (err as { statusCode?: unknown }).statusCode === 'number'
         ? (err as { statusCode: number }).statusCode
-        : 0;
+        : null;
 
     if (statusCode === 404 || statusCode === 410) {
       await deleteSubscriptionById(sub.id).catch(() => {});
-      return 'removed';
+      return { outcome: 'removed', statusCode };
     }
 
-    return 'failed';
+    return { outcome: 'failed', statusCode };
   }
 }
 
@@ -64,27 +54,41 @@ export async function sendPushBatch(
   payload: PushPayload
 ): Promise<SendBatchResult> {
   if (subscriptions.length === 0) {
-    return { sent: 0, removed: 0, failed: 0 };
+    return { sent: 0, removed: 0, failed: 0, lastStatusCode: null };
   }
 
-  configureVapid();
+  const vapid = getVapidConfig();
+  if (!vapid) {
+    throw new PushError(
+      'VAPID түлхүүрүүд тохируулаагүй эсвэл буруу форматтай байна. VAPID_PUBLIC_KEY болон VAPID_PRIVATE_KEY-ийг шалгана уу.',
+      503,
+      'VAPID_NOT_CONFIGURED'
+    );
+  }
+
   const payloadJson = JSON.stringify(payload);
 
   let sent = 0;
   let removed = 0;
   let failed = 0;
+  let lastStatusCode: number | null = null;
 
   for (let i = 0; i < subscriptions.length; i += BATCH_SIZE) {
     const chunk = subscriptions.slice(i, i + BATCH_SIZE);
     const results = await Promise.all(
-      chunk.map((sub) => deliverToOne(sub, payloadJson))
+      chunk.map((sub) => deliverToOne(sub, payloadJson, vapid))
     );
-    for (const outcome of results) {
-      if (outcome === 'sent') sent += 1;
-      else if (outcome === 'removed') removed += 1;
-      else failed += 1;
+    for (const item of results) {
+      if (item.outcome === 'sent') sent += 1;
+      else if (item.outcome === 'removed') {
+        removed += 1;
+        lastStatusCode = item.statusCode;
+      } else {
+        failed += 1;
+        lastStatusCode = item.statusCode;
+      }
     }
   }
 
-  return { sent, removed, failed };
+  return { sent, removed, failed, lastStatusCode };
 }
