@@ -75,7 +75,8 @@ self.addEventListener('push', (event) => {
   let payload = {};
   if (event.data) {
     try {
-      payload = event.data.json() || {};
+      const parsed = event.data.json();
+      payload = parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       try {
         payload = { body: event.data.text() };
@@ -87,23 +88,59 @@ self.addEventListener('push', (event) => {
 
   const title =
     typeof payload.title === 'string' && payload.title.trim()
-      ? payload.title.trim()
-      : 'Агаарын бохирдлын мэдэгдэл';
+      ? payload.title.trim().slice(0, 100)
+      : 'ARAAP UB мэдэгдэл';
   const body =
-    typeof payload.body === 'string' ? payload.body.trim() : '';
+    typeof payload.body === 'string' ? payload.body.trim().slice(0, 280) : '';
   const rawUrl =
     typeof payload.url === 'string' && payload.url.trim()
       ? payload.url.trim()
       : '/';
-
   const safeUrl =
-    rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/';
+    rawUrl.startsWith('/') && !rawUrl.startsWith('//') && !rawUrl.includes('\\')
+      ? rawUrl
+      : '/';
+
+  const tag =
+    typeof payload.tag === 'string' && payload.tag.trim()
+      ? payload.tag.trim().slice(0, 64)
+      : 'araap-ub-alert';
+  const icon =
+    typeof payload.icon === 'string' &&
+    payload.icon.startsWith('/') &&
+    !payload.icon.startsWith('//')
+      ? payload.icon
+      : '/icon-512.png';
+  const badge =
+    typeof payload.badge === 'string' &&
+    payload.badge.startsWith('/') &&
+    !payload.badge.startsWith('//')
+      ? payload.badge
+      : '/icon-192.png';
+  const notificationType =
+    typeof payload.type === 'string' ? payload.type.slice(0, 32) : 'general';
+  const timestamp =
+    typeof payload.timestamp === 'number' && Number.isFinite(payload.timestamp)
+      ? payload.timestamp
+      : Date.now();
+
+  const options = {
+    body,
+    icon,
+    badge,
+    tag,
+    renotify: Boolean(payload.renotify),
+    vibrate: [150, 80, 150],
+    timestamp,
+    data: {
+      url: safeUrl,
+      type: notificationType,
+    },
+  };
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: '/icon-512.png',
-      data: { url: safeUrl },
+    self.registration.showNotification(title, options).catch(() => {
+      // Gracefully handle display failures (e.g. revoked permission)
     })
   );
 });
@@ -115,7 +152,9 @@ self.addEventListener('notificationclick', (event) => {
       ? event.notification.data.url
       : '/';
   const targetUrl =
-    rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/';
+    rawUrl.startsWith('/') && !rawUrl.startsWith('//') && !rawUrl.includes('\\')
+      ? rawUrl
+      : '/';
 
   event.waitUntil(
     self.clients
@@ -129,7 +168,10 @@ self.addEventListener('notificationclick', (event) => {
               'focus' in client
             ) {
               if ('navigate' in client) {
-                return client.navigate(targetUrl).then((c) => c?.focus());
+                return client
+                  .navigate(targetUrl)
+                  .then((c) => (c ? c.focus() : undefined))
+                  .catch(() => client.focus());
               }
               return client.focus();
             }
@@ -142,5 +184,7 @@ self.addEventListener('notificationclick', (event) => {
         }
         return undefined;
       })
+      .catch(() => undefined)
   );
 });
+

@@ -3,6 +3,7 @@
 import React from 'react';
 import { Bell, Moon, Sun, Thermometer, Wind } from 'lucide-react';
 import { useWeather } from '@/components/WeatherContext';
+import { NotificationSettingsSection } from '@/components/NotificationSettingsSection';
 
 export function SettingsView() {
   const {
@@ -28,6 +29,9 @@ export function SettingsView() {
           Хэмжилтийн нэгж, харагдах горим болон сэрэмжлүүлгийн хязгаарыг тохируулна уу
         </p>
       </div>
+
+      {/* Web Push Notification Settings (Supabase + VAPID) */}
+      <NotificationSettingsSection />
 
       {/* Appearance & Units */}
       <section className="rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60">
