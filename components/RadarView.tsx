@@ -21,6 +21,16 @@ const UlaanbaatarLeafletMap = dynamic(
 
 type MapScope = 'mongolia' | 'ulaanbaatar';
 type MapLayer = 'aqi' | 'pm25' | 'temp';
+type StationSourceFilter = 'all' | 'waqi' | 'cams';
+
+interface CamsReadingLite {
+  id: string;
+  usAqi: number | null;
+  pm25: number | null;
+  pm10: number | null;
+  timestamp: string | null;
+  available: boolean;
+}
 
 interface MapStationItem extends UbLeafletStation {
   pm25: number | null;
@@ -28,7 +38,28 @@ interface MapStationItem extends UbLeafletStation {
   windKmh: number | null;
   elevationM: number | null;
   advice: string;
-  isLiveWaqi: boolean;
+  sourceKind: 'waqi' | 'cams' | 'static';
+  cityId: string | null;
+}
+
+function getAdviceForAqi(aqi: number): string {
+  if (aqi > 150) {
+    return 'Гадаа удаан бүү гар, N95 амны хаалт зүүхийг зөвлөж байна.';
+  }
+  if (aqi > 100) {
+    return 'Мэдрэг бүлгийн хүмүүс гадуур явах хугацаагаа багасгана уу.';
+  }
+  return 'Агаарын чанар харьцангуй хэвийн байна.';
+}
+
+function isNearCoordinate(
+  latA: number,
+  lonA: number,
+  latB: number,
+  lonB: number,
+  thresholdDeg = 0.008
+): boolean {
+  return Math.abs(latA - latB) < thresholdDeg && Math.abs(lonA - lonB) < thresholdDeg;
 }
 
 
@@ -118,16 +149,60 @@ function ensureMongoliaMapAssets(): Promise<void> {
   return vendorScriptsPromise;
 }
 
+const UB_DISTRICT_POINTS = CITIES.filter((c) => c.category === 'district');
+
 export function RadarView() {
   const { activeCity, selectCity, tempUnit, windUnit, setActiveNav, airFeed } = useWeather();
   const [scope, setScope] = useState<MapScope>('ulaanbaatar');
   const [layer, setLayer] = useState<MapLayer>('aqi');
+  const [sourceFilter, setSourceFilter] = useState<StationSourceFilter>('all');
+  const [camsMap, setCamsMap] = useState<Record<string, CamsReadingLite>>({});
+  const [camsLoading, setCamsLoading] = useState<boolean>(false);
   const [inspectedId, setInspectedId] = useState<string>(activeCity.id);
   const [focusTrigger, setFocusTrigger] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [assetError, setAssetError] = useState<string | null>(null);
   const mongoliaMountRef = useRef<HTMLDivElement | null>(null);
+  const camsRequestedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (scope !== 'ulaanbaatar' || camsRequestedRef.current) return;
+    camsRequestedRef.current = true;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setCamsLoading(true);
+    });
+
+    fetch('/api/aqi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        points: UB_DISTRICT_POINTS.map((c) => ({ id: c.id, lat: c.lat, lon: c.lon })),
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; results?: CamsReadingLite[] } | null) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.results)) return;
+        const next: Record<string, CamsReadingLite> = {};
+        for (const item of data.results) {
+          if (item && item.id) {
+            next[item.id] = item;
+          }
+        }
+        setCamsMap(next);
+      })
+      .catch(() => {
+        // Keep WAQI ground stations visible if Open-Meteo batch fails
+      })
+      .finally(() => {
+        if (!cancelled) setCamsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [scope]);
 
   useEffect(() => {
     if (scope !== 'mongolia') {
@@ -153,65 +228,118 @@ export function RadarView() {
     };
   }, [scope]);
 
+  const { allAqiStations, waqiCount, camsCount } = useMemo(() => {
+    const waqiItems: MapStationItem[] = airFeed.stations
+      .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon))
+      .map((s) => ({
+        id: `waqi-${s.uid}`,
+        name: s.name,
+        subtitle: `WAQI шууд хэмжилт · ${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`,
+        aqi: s.aqi,
+        level: s.level,
+        updatedAt: formatStationTime(s.time || airFeed.updatedAt),
+        lat: s.lat,
+        lon: s.lon,
+        labelText: String(s.aqi),
+        isTempLayer: false,
+        pm25: null,
+        tempC: null,
+        windKmh: null,
+        elevationM: null,
+        advice: getAdviceForAqi(s.aqi),
+        sourceKind: 'waqi',
+        cityId: 'ulaanbaatar',
+      }));
+
+    const camsItems: MapStationItem[] = [];
+    for (const c of UB_DISTRICT_POINTS) {
+      const reading = camsMap[c.id];
+      if (!reading || !reading.available || reading.usAqi === null) continue;
+      const overlapsWaqi = waqiItems.some((w) =>
+        isNearCoordinate(c.lat, c.lon, w.lat, w.lon, 0.008)
+      );
+      if (overlapsWaqi) continue;
+      const aqiVal = Math.round(reading.usAqi);
+      camsItems.push({
+        id: `cams-${c.id}`,
+        name: c.name,
+        subtitle: `Open-Meteo (загварчилсан) · ${c.districtNote}`,
+        aqi: aqiVal,
+        level: getAqiMeta(aqiVal).level,
+        updatedAt: formatStationTime(reading.timestamp || airFeed.updatedAt),
+        lat: c.lat,
+        lon: c.lon,
+        labelText: String(aqiVal),
+        isTempLayer: false,
+        pm25: reading.pm25 !== null ? Math.round(reading.pm25 * 10) / 10 : null,
+        tempC: null,
+        windKmh: null,
+        elevationM: c.elevationM,
+        advice: getAdviceForAqi(aqiVal),
+        sourceKind: 'cams',
+        cityId: c.id,
+      });
+    }
+
+    return {
+      allAqiStations: [...waqiItems, ...camsItems],
+      waqiCount: waqiItems.length,
+      camsCount: camsItems.length,
+    };
+  }, [airFeed.stations, airFeed.updatedAt, camsMap]);
+
   const mapStations = useMemo<MapStationItem[]>(() => {
-    if (airFeed.stations.length > 0 && layer === 'aqi') {
-      return airFeed.stations
-        .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon))
-        .map((s) => ({
-          id: `waqi-${s.uid}`,
-          name: s.name,
-          subtitle: `WAQI станц · ${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`,
-          aqi: s.aqi,
-          level: s.level,
-          updatedAt: formatStationTime(s.time || airFeed.updatedAt),
-          lat: s.lat,
-          lon: s.lon,
-          labelText: String(s.aqi),
-          isTempLayer: false,
-          pm25: null,
-          tempC: null,
-          windKmh: null,
-          elevationM: null,
-          advice:
-            s.aqi > 150
-              ? 'Гадаа удаан бүү гар, N95 амны хаалт зүүхийг зөвлөж байна.'
-              : s.aqi > 100
-                ? 'Мэдрэг бүлгийн хүмүүс гадуур явах хугацаагаа багасгана уу.'
-                : 'Агаарын чанар харьцангуй хэвийн байна.',
-          isLiveWaqi: true,
-        }));
+    if (layer === 'aqi' && allAqiStations.length > 0) {
+      if (sourceFilter === 'waqi') {
+        return allAqiStations.filter((s) => s.sourceKind === 'waqi');
+      }
+      if (sourceFilter === 'cams') {
+        return allAqiStations.filter((s) => s.sourceKind === 'cams');
+      }
+      return allAqiStations;
     }
 
     return CITIES.map((c) => {
-      const lat = c.lat;
-      const lon = c.lon;
+      const cams = camsMap[c.id];
+      const livePm25 =
+        cams && cams.available && cams.pm25 !== null
+          ? Math.round(cams.pm25 * 10) / 10
+          : c.pm25;
+      const liveAqi =
+        cams && cams.available && cams.usAqi !== null ? Math.round(cams.usAqi) : c.aqi;
+      const hasLiveCams = Boolean(cams && cams.available && (cams.pm25 !== null || cams.usAqi !== null));
       const labelText =
         layer === 'aqi'
-          ? String(c.aqi)
+          ? String(liveAqi)
           : layer === 'pm25'
-            ? String(Math.round(c.pm25))
+            ? String(Math.round(livePm25))
             : formatTemp(c.tempC, tempUnit);
 
       return {
         id: c.id,
         name: c.name,
-        subtitle: c.districtNote,
-        aqi: c.aqi,
-        level: getAqiMeta(c.aqi).level,
-        updatedAt: formatStationTime(airFeed.updatedAt),
-        lat,
-        lon,
+        subtitle: hasLiveCams
+          ? `Open-Meteo (загварчилсан) · ${c.districtNote}`
+          : c.districtNote,
+        aqi: liveAqi,
+        level: getAqiMeta(liveAqi).level,
+        updatedAt: formatStationTime(
+          hasLiveCams ? cams?.timestamp || airFeed.updatedAt : airFeed.updatedAt
+        ),
+        lat: c.lat,
+        lon: c.lon,
         labelText,
         isTempLayer: layer === 'temp',
-        pm25: c.pm25,
+        pm25: livePm25,
         tempC: c.tempC,
         windKmh: c.windKmh,
         elevationM: c.elevationM,
-        advice: c.advice,
-        isLiveWaqi: false,
+        advice: hasLiveCams ? getAdviceForAqi(liveAqi) : c.advice,
+        sourceKind: hasLiveCams ? 'cams' : 'static',
+        cityId: c.id,
       };
     });
-  }, [airFeed.stations, airFeed.updatedAt, layer, tempUnit]);
+  }, [allAqiStations, sourceFilter, airFeed.updatedAt, camsMap, layer, tempUnit]);
 
   const filteredStations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -223,9 +351,9 @@ export function RadarView() {
     );
   }, [mapStations, searchQuery]);
 
-  const inspectedStation =
+  const inspectedStation: MapStationItem | undefined =
     mapStations.find((s) => s.id === inspectedId) ?? mapStations[0];
-  const inspectedAqi = getAqiMeta(inspectedStation.aqi);
+  const inspectedAqi = getAqiMeta(inspectedStation?.aqi ?? 0);
 
   const handleFocusStation = (stationId: string) => {
     setInspectedId(stationId);
@@ -243,9 +371,9 @@ export function RadarView() {
           <p className="text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
             {scope === 'mongolia'
               ? 'Монгол улсын 21 аймаг, 330 сум, Улаанбаатарын 9 дүүрэг · Open-Meteo загварчилсан тооцоолол'
-              : airFeed.stations.length > 0
-                ? `Улаанбаатарын сав газар дахь ${airFeed.stations.length} WAQI станцын шууд хэмжилт`
-                : 'Улаанбаатарын сав газар болон бүс нутгийн станцуудын шууд хэмжилт'}
+              : waqiCount > 0 || camsCount > 0
+                ? `${waqiCount} WAQI шууд + ${camsCount} Open-Meteo загварчилсан станц${camsLoading ? ' (ачаалж байна...)' : ''}`
+                : 'Улаанбаатарын сав газар болон бүс нутгийн станцуудын хэмжилт'}
           </p>
         </div>
 
@@ -383,6 +511,29 @@ export function RadarView() {
               )}
             </div>
 
+            {layer === 'aqi' && (waqiCount > 0 || camsCount > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all' as StationSourceFilter, label: `Бүгд (${waqiCount + camsCount})` },
+                  { id: 'waqi' as StationSourceFilter, label: `WAQI шууд (${waqiCount})` },
+                  { id: 'cams' as StationSourceFilter, label: `Open-Meteo (${camsCount})` },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSourceFilter(opt.id)}
+                    className={`px-2.5 py-1 rounded-[10px] text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                      sourceFilter === opt.id
+                        ? 'bg-primary/15 border-primary text-primary dark:text-rainy-accent'
+                        : 'border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="relative h-[440px] rounded-[14px] overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant">
               <UlaanbaatarLeafletMap
                 stations={mapStations}
@@ -397,70 +548,82 @@ export function RadarView() {
 
           {/* Station Inspector & Clickable List Panel */}
           <section className="lg:col-span-4 rounded-[18px] bg-light-surface dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 flex flex-col gap-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-primary dark:text-rainy-accent" />
-                  Хэмжилтийн станц
-                </span>
-                <h3 className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface mt-1">
-                  {inspectedStation.name}
-                </h3>
-                <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                  {inspectedStation.subtitle}
-                </p>
-              </div>
-              <div className="text-right shrink-0">
-                <span
-                  className={`font-display text-[32px] leading-[36px] font-bold tabular-nums ${inspectedAqi.textClass}`}
-                >
-                  {inspectedStation.aqi}
-                </span>
-                <p className={`text-[12px] font-medium ${inspectedAqi.textClass}`}>
-                  {inspectedStation.level}
-                </p>
-              </div>
-            </div>
+            {inspectedStation ? (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-primary dark:text-rainy-accent" />
+                      {inspectedStation.sourceKind === 'waqi'
+                        ? 'WAQI шууд хэмжилт'
+                        : inspectedStation.sourceKind === 'cams'
+                          ? 'Open-Meteo (загварчилсан)'
+                          : 'Хэмжилтийн станц'}
+                    </span>
+                    <h3 className="font-headline text-[20px] leading-[26px] font-semibold text-light-on-surface dark:text-dark-on-surface mt-1">
+                      {inspectedStation.name}
+                    </h3>
+                    <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                      {inspectedStation.subtitle}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span
+                      className={`font-display text-[32px] leading-[36px] font-bold tabular-nums ${inspectedAqi.textClass}`}
+                    >
+                      {inspectedStation.aqi}
+                    </span>
+                    <p className={`text-[12px] font-medium ${inspectedAqi.textClass}`}>
+                      {inspectedStation.level}
+                    </p>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-2 gap-3 text-[13px]">
-              <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
-                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Температур
-                </span>
-                <p className="text-[18px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
-                  {inspectedStation.tempC !== null ? formatTemp(inspectedStation.tempC, tempUnit) : '—'}
-                </p>
-              </div>
-              <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
-                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  PM2.5
-                </span>
-                <p className="text-[18px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
-                  {inspectedStation.pm25 !== null ? `${inspectedStation.pm25} мкг/м³` : '—'}
-                </p>
-              </div>
-              <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
-                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Салхи
-                </span>
-                <p className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5 flex items-center gap-1">
-                  <Wind className="w-3.5 h-3.5 text-primary dark:text-rainy-accent" />
-                  {inspectedStation.windKmh !== null ? formatWind(inspectedStation.windKmh, windUnit) : '—'}
-                </p>
-              </div>
-              <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
-                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Шинэчилсэн
-                </span>
-                <p className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
-                  {inspectedStation.updatedAt}
-                </p>
-              </div>
-            </div>
+                <div className="grid grid-cols-2 gap-3 text-[13px]">
+                  <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Температур
+                    </span>
+                    <p className="text-[18px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
+                      {inspectedStation.tempC !== null ? formatTemp(inspectedStation.tempC, tempUnit) : '—'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      PM2.5
+                    </span>
+                    <p className="text-[18px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
+                      {inspectedStation.pm25 !== null ? `${inspectedStation.pm25} мкг/м³` : '—'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Салхи
+                    </span>
+                    <p className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5 flex items-center gap-1">
+                      <Wind className="w-3.5 h-3.5 text-primary dark:text-rainy-accent" />
+                      {inspectedStation.windKmh !== null ? formatWind(inspectedStation.windKmh, windUnit) : '—'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-[14px] bg-light-surface-container dark:bg-dark-surface-container-low">
+                    <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Шинэчилсэн
+                    </span>
+                    <p className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums mt-0.5">
+                      {inspectedStation.updatedAt}
+                    </p>
+                  </div>
+                </div>
 
-            <p className="text-[13px] leading-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              {inspectedStation.advice}
-            </p>
+                <p className="text-[13px] leading-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {inspectedStation.advice}
+                </p>
+              </>
+            ) : (
+              <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Сонгосон шүүлтүүрт тохирох станц олдсонгүй.
+              </p>
+            )}
 
             {/* Right-side clickable station list */}
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-4 flex flex-col gap-2">
@@ -469,7 +632,7 @@ export function RadarView() {
               </p>
               <div className="max-h-48 overflow-y-auto flex flex-col gap-1 pr-1">
                 {filteredStations.map((station) => {
-                  const isActive = station.id === inspectedStation.id;
+                  const isActive = station.id === inspectedStation?.id;
                   const badge = getBadgeHex(station.aqi);
                   return (
                     <button
@@ -482,8 +645,17 @@ export function RadarView() {
                           : 'hover:bg-light-surface-container dark:hover:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface'
                       }`}
                     >
-                      <span className="text-[13px] font-medium truncate">
-                        {station.name}
+                      <span className="min-w-0 flex flex-col">
+                        <span className="text-[13px] font-medium truncate">
+                          {station.name}
+                        </span>
+                        <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                          {station.sourceKind === 'waqi'
+                            ? 'WAQI шууд'
+                            : station.sourceKind === 'cams'
+                              ? 'Open-Meteo загварчилсан'
+                              : station.subtitle}
+                        </span>
                       </span>
                       <span
                         className="min-w-[34px] h-[24px] px-1.5 rounded-full text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0"
@@ -500,11 +672,7 @@ export function RadarView() {
             <button
               type="button"
               onClick={() => {
-                if (!inspectedStation.isLiveWaqi) {
-                  selectCity(inspectedStation.id);
-                } else {
-                  selectCity('ulaanbaatar');
-                }
+                selectCity(inspectedStation?.cityId ?? 'ulaanbaatar');
                 setActiveNav('dashboard');
               }}
               className="w-full py-2.5 px-4 rounded-[12px] bg-primary text-on-primary text-[14px] font-semibold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors"

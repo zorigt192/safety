@@ -113,7 +113,6 @@ export function DashboardView() {
     if (airFeed.stations.length > 0) {
       return airFeed.stations
         .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon))
-        .slice(0, 12)
         .map((s) => ({
           id: `waqi-${s.uid}`,
           name: s.name,
@@ -128,19 +127,7 @@ export function DashboardView() {
         }));
     }
 
-    const districtIds = [
-      'ulaanbaatar',
-      'bayankhoshuu',
-      'zaisan',
-      'tolgoit',
-      'amgalan',
-      'yarmag',
-      'sharkhad',
-    ];
-    return districtIds
-      .map((id) => CITIES.find((c) => c.id === id))
-      .filter((c): c is NonNullable<typeof c> => Boolean(c))
-      .map((c) => ({
+    return CITIES.filter((c) => c.category === 'district').map((c) => ({
         id: c.id,
         name: c.name,
         subtitle: c.districtNote,

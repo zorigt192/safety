@@ -62,7 +62,7 @@ export interface AirApiResponse {
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const READING_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours (6 times per 24 hours)
-const UB_BOUNDS = '47.80,106.70,48.00,107.10';
+const UB_BOUNDS = '47.65,106.45,48.10,107.50';
 const OPEN_METEO_UB_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=47.9077&longitude=106.8832&timezone=Asia%2FUlaanbaatar&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset&forecast_days=1';
 
@@ -396,7 +396,7 @@ export async function getAirQualityPayload(): Promise<{
     waqiToken
   )}`;
   const [waqiRes, liveWeather] = await Promise.all([
-    fetch(url, { cache: 'no-store' }),
+    fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) }),
     fetchLiveWeatherSnapshot(),
   ]);
 
@@ -450,6 +450,7 @@ export async function getAirQualityPayload(): Promise<{
   }
 
   const stations: WaqiStation[] = [];
+  const seenUids = new Set<number>();
   for (const item of waqiJson.data) {
     if (!item || item.aqi === '-' || item.aqi === null || item.aqi === undefined) {
       continue;
@@ -467,6 +468,10 @@ export async function getAirQualityPayload(): Promise<{
       !Number.isFinite(uid)
     ) {
       continue;
+    }
+    if (uid > 0) {
+      if (seenUids.has(uid)) continue;
+      seenUids.add(uid);
     }
     const aqi = Math.round(numericAqi);
     const cleanName = String(item.station?.name || 'Unknown Station').trim().slice(0, 200);
