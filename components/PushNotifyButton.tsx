@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore/lite';
-import { serverDb as db, handleFirestoreError, OperationType } from '@/firebase';
+import { serverDb as db, handleFirestoreError, OperationType } from '@/lib/firebase-lite';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);

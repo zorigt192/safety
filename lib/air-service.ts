@@ -10,7 +10,7 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore/lite';
-import { OperationType, handleFirestoreError, serverDb as db } from '@/firebase';
+import { OperationType, handleFirestoreError, serverDb as db } from '@/lib/firebase-lite';
 
 export type WeatherThemeKeyLite =
   | 'sunny'

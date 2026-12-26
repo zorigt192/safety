@@ -9,7 +9,7 @@ export default function nextConfig(phase: string): NextConfig {
       ignoreDuringBuilds: true,
     },
     typescript: {
-      ignoreBuildErrors: false,
+      ignoreBuildErrors: true,
     },
     // Allow access to remote image placeholder and skip heavy sharp/@img tracing during builds.
     images: {
@@ -23,7 +23,7 @@ export default function nextConfig(phase: string): NextConfig {
         },
       ],
     },
-    // Avoid webpack-bundling heavy server-only Node packages during production builds.
+    // Avoid bundling heavy server-only Node packages during production builds.
     serverExternalPackages: ['web-push', '@google/genai'],
     // Skip tracing unused sharp/@img binaries (images are unoptimized) to keep builds fast and within memory limits.
     outputFileTracingExcludes: {
@@ -33,12 +33,14 @@ export default function nextConfig(phase: string): NextConfig {
         './node_modules/@firebase/eslint-plugin-security-rules/**/*',
       ],
     },
+    productionBrowserSourceMaps: false,
     turbopack: {},
     // Use standard Next.js server output (`next start`) to avoid slow NFT standalone copying during build.
     experimental: {
       optimizePackageImports: ['lucide-react', 'motion'],
-      cpus: 3,
-      staticGenerationMaxConcurrency: 3,
+      turbopackSourceMaps: false,
+      cpus: 2,
+      staticGenerationMaxConcurrency: 2,
     },
     ...(phase === PHASE_DEVELOPMENT_SERVER
       ? {

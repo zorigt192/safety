@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { testConnection } from '@/firebase';
+import { testConnection } from '@/lib/firebase-lite';
 import {
   buildConsistentHourly,
   buildConsistentWeekly,

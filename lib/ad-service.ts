@@ -1,5 +1,5 @@
 import { doc, getDoc, increment, updateDoc } from 'firebase/firestore/lite';
-import { OperationType, handleFirestoreError, serverDb as db } from '@/firebase';
+import { OperationType, handleFirestoreError, serverDb as db } from '@/lib/firebase-lite';
 
 const AD_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 

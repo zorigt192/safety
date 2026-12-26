@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { sendNotification } from 'web-push';
 import { collection, getDocs } from 'firebase/firestore/lite';
 import { NextRequest, NextResponse } from 'next/server';
-import { serverDb } from '@/firebase';
+import { serverDb } from '@/lib/firebase-lite';
 import { getAirQualityPayload } from '@/lib/air-service';
 
 export const dynamic = 'force-dynamic';
